@@ -3,7 +3,12 @@
 
 import { ComicFlipError } from '../../core/errors';
 import type { UpscaleCacheStats, UpscaleQuality } from '../../core/types';
-import { runNeuralUpscale, type NeuralImageSource } from './neural-webgl';
+import {
+  CUSTOM_WEIGHTS_CACHE,
+  CUSTOM_WEIGHTS_CACHE_KEYS,
+  runNeuralUpscale,
+  type NeuralImageSource,
+} from './neural-webgl';
 import { sharpenRows, targetSize } from './sharpen';
 import { UpscaleDiskCache, type UpscaleCacheQuality } from './upscale-cache';
 
@@ -64,10 +69,31 @@ function loadDecodedImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
+export async function hasCustomNeuralWeights(): Promise<boolean> {
+  if (typeof caches === 'undefined') return false;
+  try {
+    const cache = await caches.open(CUSTOM_WEIGHTS_CACHE);
+    for (const key of CUSTOM_WEIGHTS_CACHE_KEYS) {
+      if (await cache.match(key)) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export function resolveEffectiveUpscaleQuality(
+  bookQuality: UpscaleQuality | undefined,
+  defaultQuality: UpscaleQuality,
+): UpscaleQuality {
+  return bookQuality ?? defaultQuality;
+}
+
 async function processClassical(
   im: NeuralImageSource,
   quality: 'quick' | 'hd',
   signal?: AbortSignal,
+  onProgress?: (fraction: number) => void,
 ): Promise<HTMLCanvasElement | null> {
   const { width, height } = sourceSize(im);
   const size = targetSize(width, height, quality);
@@ -97,6 +123,7 @@ async function processClassical(
     out.data.set(imgData.data);
     sharpenRows(imgData.data, out.data, canvas.width, bottom - top, y - top, end - top, quality);
     ctx.putImageData(out, 0, top, 0, y - top, canvas.width, end - y);
+    onProgress?.(end / canvas.height);
     await yieldFrame();
   }
   return signal?.aborted ? null : canvas;
@@ -257,7 +284,7 @@ export class UpscaleService {
         fallbackReason = 'UPSCALE_OUT_OF_BOUNDS';
       }
     } else if (quality !== 'neural') {
-      canvas = await processClassical(image, quality, signal);
+      canvas = await processClassical(image, quality, signal, onProgress);
     }
 
     if (signal?.aborted) return { canvas: null, cacheHit: false };
@@ -270,7 +297,7 @@ export class UpscaleService {
         hdHit = canvas !== null;
       }
       if (signal?.aborted) return { canvas: null, cacheHit: false };
-      if (!canvas) canvas = await processClassical(image, 'hd', signal);
+      if (!canvas) canvas = await processClassical(image, 'hd', signal, onProgress);
       if (signal?.aborted) return { canvas: null, cacheHit: false };
       if (canvas) {
         this.putMemory(k, canvas, fallbackReason);

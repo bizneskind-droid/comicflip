@@ -15,6 +15,7 @@ import type {
   UpscaleQuality,
 } from '../../core/types';
 import { t } from '../../i18n';
+import type { UpscaleStatus } from './SinglePageView';
 
 export interface ReaderHudProps {
   book: BookRecord;
@@ -22,6 +23,7 @@ export interface ReaderHudProps {
   mode: ReaderMode;
   direction: ReadingDirection;
   upscaleQuality: UpscaleQuality;
+  upscaleStatus?: UpscaleStatus;
   hudVisible: boolean;
   aiOverlayEnabled: boolean;
   hasTranslation: boolean;
@@ -61,12 +63,39 @@ function padCounter(page: number, total: number): string {
   return `${String(page + 1).padStart(width, '0')} / ${String(total).padStart(width, '0')}`;
 }
 
+function formatUpscalePill(status: UpscaleStatus | undefined, locale: LocaleId): {
+  label: string;
+  tone: 'loading' | 'ready' | 'fallback';
+  title?: string;
+} | null {
+  if (!status || status.quality === 'off' || status.state === 'idle') return null;
+  if (status.state === 'working') {
+    const pct = Math.max(0, Math.min(100, Math.round((status.progress ?? 0) * 100)));
+    const prefix = locale === 'ru' ? 'Апскейл' : 'Upscaling';
+    return {
+      label: pct > 0 ? `${prefix} ${pct}%` : `${prefix}...`,
+      tone: 'loading',
+    };
+  }
+  if (status.state === 'fallback') {
+    return {
+      label: 'HD',
+      tone: 'fallback',
+      title: status.fallbackReason || t(locale, 'upscale.fallbackNotice'),
+    };
+  }
+  const label =
+    status.quality === 'neural' ? 'Neural 2x' : status.quality === 'hd' ? 'HD' : 'Quick';
+  return { label, tone: 'ready' };
+}
+
 export function ReaderHud({
   book,
   currentPage,
   mode,
   direction,
   upscaleQuality,
+  upscaleStatus,
   hudVisible,
   aiOverlayEnabled,
   hasTranslation,
@@ -90,6 +119,10 @@ export function ReaderHud({
   const maxIndex = Math.max(0, book.pageCount - 1);
   const hiddenClass = hudVisible ? '' : ' cf-reader-hud--hidden';
   const issueText = book.issue ? `#${book.issue}` : '';
+  const upscalePill =
+    upscaleQuality !== 'off' && !peekingOriginal
+      ? formatUpscalePill(upscaleStatus, locale)
+      : null;
 
   return (
     <>
@@ -197,6 +230,17 @@ export function ReaderHud({
               </option>
             ))}
           </select>
+
+          {upscalePill && (
+            <span
+              className={`cf-hud-badge cf-hud-badge--upscale cf-hud-badge--${upscalePill.tone}`}
+              title={upscalePill.title}
+              aria-live="polite"
+            >
+              {upscalePill.tone === 'loading' && <Loader2 size={11} className="cf-hud-spin" />}
+              <span>{upscalePill.label}</span>
+            </span>
+          )}
 
           <button
             type="button"

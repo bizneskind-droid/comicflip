@@ -42,7 +42,7 @@ export function AppShell({
   footerSlot,
   children,
 }: AppShellProps) {
-  const mobileItems = items.filter((item) => item.mobile !== false).slice(0, 4);
+  const mobileItems = items.filter((item) => item.mobile !== false).slice(0, 5);
 
   return (
     <div className="cf-shell">

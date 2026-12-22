@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Heart, Star, Trash2 } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Heart, Sparkles, Star, Trash2 } from 'lucide-react';
 import {
   READING_STATUSES,
   computeProgress,
   parseIssueNumber,
 } from '../../core/collection';
-import type { LocaleId } from '../../core/types';
+import type { AIProviderAdapter, BookRecord, LocaleId } from '../../core/types';
 import { formatStatus, t } from '../../i18n';
 import {
   Button,
@@ -18,12 +18,34 @@ import {
   animateCoverUnfold,
   animateScreenEnter,
 } from '../../design';
+import { comicFlipDb } from '../../platform/db';
+import { useAiStore } from '../../state/aiStore';
 import { useLibraryStore } from '../../state/libraryStore';
 import { GlossaryEditor } from './GlossaryEditor';
 import './title.css';
 
 export interface TitleDetailPageProps {
   locale?: LocaleId;
+}
+
+function resolveSynopsisPrompt(book: BookRecord, locale: LocaleId): string {
+  const details = [
+    `Title: ${book.title}`,
+    book.series ? `Series: ${book.series}` : '',
+    book.issue ? `Issue: #${book.issue}` : '',
+    book.metadata.writer ? `Writer: ${book.metadata.writer}` : '',
+    book.metadata.publisher ? `Publisher: ${book.metadata.publisher}` : '',
+    book.metadata.year ? `Year: ${book.metadata.year}` : '',
+    book.metadata.genre ? `Genre: ${book.metadata.genre}` : '',
+    book.metadata.summary ? `Existing summary: ${book.metadata.summary}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  if (locale === 'ru') {
+    return `Напиши краткое описание (синопсис) без спойлеров на русском языке (2–3 предложения) для этого комикса/манги на основе метаданных:\n${details}`;
+  }
+  return `Write a concise, spoiler-free synopsis in English (2-3 sentences) for this comic/manga based on its metadata:\n${details}`;
 }
 
 export function TitleDetailPage({ locale = 'ru' }: TitleDetailPageProps) {
@@ -41,13 +63,25 @@ export function TitleDetailPage({ locale = 'ru' }: TitleDetailPageProps) {
   const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
   const deleteBook = useLibraryStore((s) => s.deleteBook);
 
+  const aiProviders = useAiStore((s) => s.providers);
+  const aiConfiguredIds = useAiStore((s) => s.configuredIds);
+  const aiPipeline = useAiStore((s) => s.pipeline);
+  const modelsByProvider = useAiStore((s) => s.modelsByProvider);
+  const refreshConfiguredStatuses = useAiStore((s) => s.refreshConfiguredStatuses);
+
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [generatingSynopsis, setGeneratingSynopsis] = useState(false);
+  const [synopsisError, setSynopsisError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!loaded) {
       void loadLibrary();
     }
   }, [loaded, loadLibrary]);
+
+  useEffect(() => {
+    void refreshConfiguredStatuses();
+  }, [refreshConfiguredStatuses]);
 
   useEffect(() => {
     if (!rootRef.current) return;
@@ -60,6 +94,11 @@ export function TitleDetailPage({ locale = 'ru' }: TitleDetailPageProps) {
   }, [bookId]);
 
   const book = useMemo(() => books.find((b) => b.id === bookId), [books, bookId]);
+
+  const hasConfiguredAi = useMemo(
+    () => aiProviders.some((p) => p.enabled && aiConfiguredIds[p.id]),
+    [aiProviders, aiConfiguredIds],
+  );
 
   const seriesIssues = useMemo(() => {
     if (!book) return [];
@@ -105,6 +144,96 @@ export function TitleDetailPage({ locale = 'ru' }: TitleDetailPageProps) {
     navigate('/library');
   };
 
+  const handleGenerateSynopsis = async () => {
+    setGeneratingSynopsis(true);
+    setSynopsisError(null);
+    try {
+      const { registry } = useAiStore.getState().buildRegistry();
+      let provider: AIProviderAdapter | undefined;
+
+      if (aiPipeline.textProviderId) {
+        const candidate = registry.get(aiPipeline.textProviderId);
+        if (candidate && (await candidate.isConfigured())) {
+          provider = candidate;
+        }
+      }
+      if (!provider && aiPipeline.visionProviderId) {
+        const candidate = registry.get(aiPipeline.visionProviderId);
+        if (candidate && (await candidate.isConfigured())) {
+          provider = candidate;
+        }
+      }
+      if (!provider) {
+        const configured = await registry.configured();
+        provider = configured[0];
+      }
+
+      if (!provider) {
+        setSynopsisError(
+          locale === 'ru'
+            ? 'Нет настроенного ИИ-провайдера.'
+            : 'No configured AI provider found.',
+        );
+        return;
+      }
+
+      const providerConfig = aiProviders.find((p) => p.id === provider?.id);
+      const cachedModels = modelsByProvider[provider.id] ?? [];
+      const modelId =
+        (provider.id === aiPipeline.textProviderId ? aiPipeline.textModelId : '') ||
+        (provider.id === aiPipeline.visionProviderId ? aiPipeline.visionModelId : '') ||
+        providerConfig?.defaultTextModel ||
+        providerConfig?.defaultVisionModel ||
+        cachedModels[0]?.id ||
+        '';
+
+      if (!modelId) {
+        setSynopsisError(
+          locale === 'ru'
+            ? 'Выберите модель в разделе ИИ.'
+            : 'Select a model in AI settings.',
+        );
+        return;
+      }
+
+      const result = await provider.ask({
+        question: resolveSynopsisPrompt(book, locale),
+        context: {
+          title: book.title,
+          series: book.series,
+          issue: book.issue,
+          metadata: book.metadata,
+          locale,
+        },
+        modelId,
+      });
+
+      const summary = result.answer.trim();
+      if (!summary) {
+        throw new Error(locale === 'ru' ? 'Пустой ответ от ИИ.' : 'Empty AI response.');
+      }
+
+      await comicFlipDb.putBook({
+        ...book,
+        metadata: {
+          ...book.metadata,
+          summary,
+        },
+      });
+      await useLibraryStore.getState().loadLibrary();
+    } catch (err) {
+      setSynopsisError(
+        err instanceof Error
+          ? err.message
+          : locale === 'ru'
+            ? 'Не удалось сгенерировать описание.'
+            : 'Failed to generate synopsis.',
+      );
+    } finally {
+      setGeneratingSynopsis(false);
+    }
+  };
+
   return (
     <div ref={rootRef} className="cf-title-page">
       {coverUrl ? (
@@ -123,6 +252,14 @@ export function TitleDetailPage({ locale = 'ru' }: TitleDetailPageProps) {
             onClick={() => navigate(-1)}
           >
             {t(locale, 'common.back')}
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            iconLeft={<Trash2 size={14} aria-hidden="true" />}
+            onClick={() => setDeleteModalOpen(true)}
+          >
+            {t(locale, 'common.delete')}
           </Button>
         </div>
 
@@ -177,6 +314,12 @@ export function TitleDetailPage({ locale = 'ru' }: TitleDetailPageProps) {
 
             {book.metadata.summary ? (
               <p className="cf-title-summary">{book.metadata.summary}</p>
+            ) : null}
+
+            {synopsisError ? (
+              <p className="cf-title-ai-error" role="alert">
+                {synopsisError}
+              </p>
             ) : null}
 
             <div className="cf-title-status-rail" role="group" aria-label={t(locale, 'status.reading')}>
@@ -244,13 +387,25 @@ export function TitleDetailPage({ locale = 'ru' }: TitleDetailPageProps) {
                   : t(locale, 'title.readNow')}
               </Button>
               <Button
-                variant="danger"
+                variant="secondary"
                 size="lg"
-                iconLeft={<Trash2 size={16} aria-hidden="true" />}
-                onClick={() => setDeleteModalOpen(true)}
+                iconLeft={<Sparkles size={16} aria-hidden="true" />}
+                disabled={!hasConfiguredAi || generatingSynopsis}
+                onClick={() => void handleGenerateSynopsis()}
               >
-                {t(locale, 'common.delete')}
+                {generatingSynopsis
+                  ? locale === 'ru'
+                    ? 'Генерация...'
+                    : 'Generating...'
+                  : locale === 'ru'
+                    ? 'Описание ИИ'
+                    : 'AI Synopsis'}
               </Button>
+              {!hasConfiguredAi ? (
+                <Link to="/ai" className="cf-title-ai-link">
+                  {locale === 'ru' ? 'Настроить ИИ →' : 'Configure AI →'}
+                </Link>
+              ) : null}
             </div>
           </div>
         </section>

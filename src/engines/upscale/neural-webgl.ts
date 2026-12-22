@@ -1,5 +1,5 @@
 // WebGL2 runner for AnimeVideoV3 NCNN weights.
-// Loads raw .bin weights via fetch('/weights/animevideov3.bin') or caller-provided ArrayBuffer.
+// Loads raw .bin weights from Cache API (user-provided) or relative './weights/animevideov3.bin'.
 
 import { ComicFlipError } from '../../core/errors';
 import {
@@ -14,7 +14,12 @@ import {
   type NeuralLayer,
 } from './neural-core';
 
-export const DEFAULT_WEIGHTS_URL = '/weights/animevideov3.bin';
+export const DEFAULT_WEIGHTS_URL = './weights/animevideov3.bin';
+export const CUSTOM_WEIGHTS_CACHE = 'comicflip-custom-weights-v1';
+export const CUSTOM_WEIGHTS_CACHE_KEYS = [
+  '/weights/animevideov3.bin',
+  '/weights/custom-animevideov3.bin',
+] as const;
 const RETRY_TILE_EDGE = 48;
 const BUDGET_MS = 300_000;
 const FENCE_TIMEOUT_MS = 8_000;
@@ -23,7 +28,7 @@ const SLOW_CHECK_MS = 6_000;
 export type NeuralImageSource = HTMLImageElement | HTMLCanvasElement | ImageBitmap;
 
 export interface NeuralRunOptions {
-  /** Raw .bin buffer or URL (defaults to '/weights/animevideov3.bin'). */
+  /** Raw .bin buffer or URL (defaults to './weights/animevideov3.bin'). */
   weights?: ArrayBuffer | Uint8Array | string;
   preferredTile?: number;
   signal?: AbortSignal;
@@ -55,12 +60,35 @@ function sourceSize(im: NeuralImageSource): { width: number; height: number } {
   return { width: im.width, height: im.height };
 }
 
+async function readCachedWeights(signal?: AbortSignal): Promise<ArrayBuffer | null> {
+  if (typeof caches === 'undefined') return null;
+  try {
+    const cache = await caches.open(CUSTOM_WEIGHTS_CACHE);
+    for (const key of CUSTOM_WEIGHTS_CACHE_KEYS) {
+      if (signal?.aborted) return null;
+      const match = await cache.match(key);
+      if (match) return await match.arrayBuffer();
+    }
+  } catch {
+    // Ignore unavailable or blocked Cache API and fall back to network fetch.
+  }
+  return null;
+}
+
 export async function loadNeuralWeights(
   source: ArrayBuffer | Uint8Array | string = DEFAULT_WEIGHTS_URL,
   signal?: AbortSignal,
 ): Promise<NeuralLayer[]> {
   if (source instanceof ArrayBuffer) return parseWeights(new Uint8Array(source));
   if (source instanceof Uint8Array) return parseWeights(source);
+
+  if (source === DEFAULT_WEIGHTS_URL) {
+    const cached = await readCachedWeights(signal);
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    if (cached) return parseWeights(new Uint8Array(cached));
+  }
 
   let response: Response;
   try {

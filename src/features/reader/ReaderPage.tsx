@@ -5,10 +5,11 @@ import type { CvWorkerClient } from '../../engines/cv';
 import { UpscaleService } from '../../engines/upscale';
 import { errorMessage, t } from '../../i18n';
 import { getSavedLocale, useReaderStore } from '../../state/readerStore';
+import { useSettingsStore } from '../../state/settingsStore';
 import { PageNavigatorModal } from './PageNavigatorModal';
 import { PaperCurlView } from './PaperCurlView';
 import { ReaderHud } from './ReaderHud';
-import { SinglePageView } from './SinglePageView';
+import { SinglePageView, type UpscaleStatus } from './SinglePageView';
 import { WebtoonView } from './WebtoonView';
 import './reader.css';
 
@@ -40,6 +41,8 @@ export function ReaderPage({
   const activeBookId = bookIdProp ?? params.bookId ?? '';
 
   const [navigatorOpen, setNavigatorOpen] = useState(false);
+  const [upscaleStatusByPage, setUpscaleStatusByPage] = useState<Record<number, UpscaleStatus>>({});
+  const initializedDirectionForRef = useRef<string | null>(null);
   const lastTapRef = useRef<{ time: number; x: number; y: number }>({
     time: 0,
     x: 0,
@@ -75,6 +78,7 @@ export function ReaderPage({
   const nextPage = useReaderStore((s) => s.nextPage);
   const prevPage = useReaderStore((s) => s.prevPage);
   const setMode = useReaderStore((s) => s.setMode);
+  const setDirection = useReaderStore((s) => s.setDirection);
   const toggleDirection = useReaderStore((s) => s.toggleDirection);
   const setZoom = useReaderStore((s) => s.setZoom);
   const toggleHud = useReaderStore((s) => s.toggleHud);
@@ -94,11 +98,48 @@ export function ReaderPage({
 
   useEffect(() => {
     if (!activeBookId) return;
+    initializedDirectionForRef.current = null;
+    setUpscaleStatusByPage({});
+    const settings = useSettingsStore.getState();
+    setMode(settings.defaultReaderMode);
+    setUpscaleQuality(settings.upscaleQuality);
     void loadBook(activeBookId);
     return () => {
       closeBook();
     };
-  }, [activeBookId, loadBook, closeBook]);
+  }, [activeBookId, loadBook, closeBook, setMode, setUpscaleQuality]);
+
+  useEffect(() => {
+    if (!book || book.id !== activeBookId) return;
+    if (initializedDirectionForRef.current === book.id) return;
+    initializedDirectionForRef.current = book.id;
+    const { defaultDirection } = useSettingsStore.getState();
+    if (book.direction === 'ltr' && defaultDirection !== 'ltr') {
+      setDirection(defaultDirection);
+    }
+  }, [book, activeBookId, setDirection]);
+
+  useEffect(() => {
+    if (upscaleQuality === 'off') {
+      setUpscaleStatusByPage({});
+    }
+  }, [upscaleQuality]);
+
+  const handleUpscaleStatusChange = useCallback((page: number, status: UpscaleStatus): void => {
+    setUpscaleStatusByPage((prev) => {
+      const existing = prev[page];
+      if (
+        existing &&
+        existing.state === status.state &&
+        existing.quality === status.quality &&
+        existing.progress === status.progress &&
+        existing.fallbackReason === status.fallbackReason
+      ) {
+        return prev;
+      }
+      return { ...prev, [page]: status };
+    });
+  }, []);
 
   const handleBack = useCallback((): void => {
     if (onBack) onBack();
@@ -259,12 +300,15 @@ export function ReaderPage({
       <div className="cf-reader-stage" onClick={handleStageClick}>
         {mode === 'webtoon' ? (
           <WebtoonView
+            bookId={book.id}
             pageCount={book.pageCount}
             currentPage={currentPage}
             pageUrls={pageUrls}
             pageRatios={pageRatios}
             cvByPage={cvByPage}
             translationsByPage={translationsByPage}
+            upscaleQuality={upscaleQuality}
+            upscaleService={upscaleService}
             aiOverlayEnabled={aiOverlayEnabled}
             peekingOriginal={peekingOriginal}
             locale={locale}
@@ -272,6 +316,7 @@ export function ReaderPage({
             onEnsurePageUrl={(p) => void ensurePageUrl(p)}
             onEvictDistant={evictDistantUrls}
             onImageLoaded={handleImageLoaded}
+            onUpscaleStatusChange={handleUpscaleStatusChange}
             onUpdateTranslationItem={handleUpdateTranslationItem}
             onAddGlossaryTerm={handleAddGlossaryTerm}
           />
@@ -310,6 +355,7 @@ export function ReaderPage({
             translationsByPage={translationsByPage}
             onZoomChange={setZoom}
             onImageLoaded={handleImageLoaded}
+            onUpscaleStatusChange={handleUpscaleStatusChange}
             onUpdateTranslationItem={handleUpdateTranslationItem}
             onAddGlossaryTerm={handleAddGlossaryTerm}
           />
@@ -322,6 +368,7 @@ export function ReaderPage({
         mode={mode}
         direction={direction}
         upscaleQuality={upscaleQuality}
+        upscaleStatus={upscaleStatusByPage[currentPage]}
         hudVisible={hudVisible}
         aiOverlayEnabled={aiOverlayEnabled}
         hasTranslation={Boolean(currentTranslation)}

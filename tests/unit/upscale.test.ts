@@ -3,6 +3,7 @@ import { describe, expect, it, afterEach } from 'vitest';
 import {
   eligible,
   half,
+  loadNeuralWeights,
   neuralTargetSize,
   parseWeights,
   restore2,
@@ -13,12 +14,39 @@ import {
   clampCacheLimit,
   UpscaleDiskCache,
   DEFAULT_LIMIT_MIB,
+  DEFAULT_WEIGHTS_URL,
   MODEL_BYTE_LENGTH,
   NCNN_FP16_MAGIC,
   TOUCH_DEBOUNCE_MS,
   MIB,
 } from '../../src/engines/upscale';
+import {
+  CUSTOM_WEIGHTS_CACHE,
+  CUSTOM_WEIGHTS_CACHE_KEYS,
+} from '../../src/engines/upscale/neural-webgl';
 import { ComicFlipError } from '../../src/core/errors';
+
+function makeValidWeightsBuffer(): Uint8Array<ArrayBuffer> {
+  const raw = new ArrayBuffer(MODEL_BYTE_LENGTH);
+  const buf = new Uint8Array(raw);
+  const view = new DataView(raw);
+  let off = 0;
+  for (let n = 0; n < 18; n++) {
+    const ci = n === 0 ? 3 : 64;
+    const co = n === 17 ? 48 : 64;
+    view.setUint32(off, NCNN_FP16_MAGIC, true);
+    off += 4;
+    view.setUint16(off, 0x3c00, true); // first weight = 1.0
+    off = (off + ci * co * 9 * 2 + 3) & ~3;
+    view.setFloat32(off, 0.25, true); // first bias = 0.25
+    off += co * 4;
+    if (n < 17) {
+      view.setFloat32(off, 0.5, true); // first PReLU = 0.5
+      off += co * 4;
+    }
+  }
+  return buf;
+}
 
 describe('neural-core', () => {
   it('decodes IEEE-754 FP16 values accurately', () => {
@@ -66,25 +94,7 @@ describe('neural-core', () => {
   });
 
   it('parses a valid 18-layer NCNN FP16 buffer', () => {
-    const buf = new Uint8Array(MODEL_BYTE_LENGTH);
-    const view = new DataView(buf.buffer);
-    let off = 0;
-    for (let n = 0; n < 18; n++) {
-      const ci = n === 0 ? 3 : 64;
-      const co = n === 17 ? 48 : 64;
-      view.setUint32(off, NCNN_FP16_MAGIC, true);
-      off += 4;
-      view.setUint16(off, 0x3c00, true); // first weight = 1.0
-      off = (off + ci * co * 9 * 2 + 3) & ~3;
-      view.setFloat32(off, 0.25, true); // first bias = 0.25
-      off += co * 4;
-      if (n < 17) {
-        view.setFloat32(off, 0.5, true); // first PReLU = 0.5
-        off += co * 4;
-      }
-    }
-    expect(off).toBe(MODEL_BYTE_LENGTH);
-
+    const buf = makeValidWeightsBuffer();
     const layers = parseWeights(buf);
     expect(layers).toHaveLength(18);
     expect(layers[0]?.ig).toBe(1);
@@ -247,5 +257,90 @@ describe('upscale-cache', () => {
 
     // Touch debounce constant check
     expect(TOUCH_DEBOUNCE_MS).toBe(60_000);
+  });
+});
+
+describe('neural weights loading', () => {
+  const originalCaches = globalThis.caches;
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    Object.defineProperty(globalThis, 'caches', {
+      value: originalCaches,
+      configurable: true,
+      writable: true,
+    });
+    globalThis.fetch = originalFetch;
+  });
+
+  it('uses a relative default weights URL for subpath and Capacitor builds', () => {
+    expect(DEFAULT_WEIGHTS_URL).toBe('./weights/animevideov3.bin');
+    expect(DEFAULT_WEIGHTS_URL.startsWith('./')).toBe(true);
+    expect(CUSTOM_WEIGHTS_CACHE).toBe('comicflip-custom-weights-v1');
+    expect(CUSTOM_WEIGHTS_CACHE_KEYS).toContain('/weights/animevideov3.bin');
+  });
+
+  it('prefers custom weights stored in Cache API before calling fetch', async () => {
+    const valid = makeValidWeightsBuffer();
+    const matchedKeys: string[] = [];
+    let fetchCalls = 0;
+
+    Object.defineProperty(globalThis, 'caches', {
+      value: {
+        open: async (name: string) => {
+          expect(name).toBe(CUSTOM_WEIGHTS_CACHE);
+          return {
+            match: async (key: string) => {
+              matchedKeys.push(key);
+              if (key === '/weights/animevideov3.bin') {
+                return new Response(new Uint8Array(valid));
+              }
+              return undefined;
+            },
+          };
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    globalThis.fetch = (async () => {
+      fetchCalls++;
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+
+    const layers = await loadNeuralWeights();
+    expect(layers).toHaveLength(18);
+    expect(matchedKeys).toEqual(['/weights/animevideov3.bin']);
+    expect(fetchCalls).toBe(0);
+  });
+
+  it('falls back to relative fetch when custom Cache API has no weights', async () => {
+    const valid = makeValidWeightsBuffer();
+    const fetchedUrls: string[] = [];
+    const matchedKeys: string[] = [];
+
+    Object.defineProperty(globalThis, 'caches', {
+      value: {
+        open: async () => ({
+          match: async (key: string) => {
+            matchedKeys.push(key);
+            return undefined;
+          },
+        }),
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      fetchedUrls.push(String(input));
+      return new Response(new Uint8Array(valid), { status: 200 });
+    }) as typeof fetch;
+
+    const layers = await loadNeuralWeights();
+    expect(layers).toHaveLength(18);
+    expect(matchedKeys).toEqual([...CUSTOM_WEIGHTS_CACHE_KEYS]);
+    expect(fetchedUrls).toEqual(['./weights/animevideov3.bin']);
   });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Plus, X } from 'lucide-react';
+import { BookOpen, Plus, Sparkles, X } from 'lucide-react';
 import type { LocaleId } from '../../core/types';
+import { createDemoComicFile } from '../../engines/archives/demo-comic';
 import { errorMessage, t } from '../../i18n';
 import { Button, EmptyState } from '../../design';
 import { useLibraryStore } from '../../state/libraryStore';
@@ -28,6 +29,7 @@ export function ImportDropzone({
   const inputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
   const [dragging, setDragging] = useState(false);
+  const [loadingDemo, setLoadingDemo] = useState(false);
 
   const importing = useLibraryStore((s) => s.importing);
   const importProgress = useLibraryStore((s) => s.importProgress);
@@ -38,6 +40,17 @@ export function ImportDropzone({
   const handleFiles = (files: FileList | null) => {
     if (!files || files.length === 0 || importing) return;
     void importFiles(files);
+  };
+
+  const handleLoadDemo = async () => {
+    if (importing || loadingDemo) return;
+    setLoadingDemo(true);
+    try {
+      const demo = await createDemoComicFile(locale);
+      await importFiles([demo]);
+    } finally {
+      setLoadingDemo(false);
+    }
   };
 
   useEffect(() => {
@@ -206,17 +219,32 @@ export function ImportDropzone({
         description={t(locale, 'library.emptyDescription')}
         className={className}
         action={
-          <Button
-            variant="primary"
-            size="lg"
-            disabled={importing}
-            iconLeft={<Plus size={17} aria-hidden="true" />}
-            onClick={() => inputRef.current?.click()}
-          >
-            {locale === 'ru'
-              ? 'Открыть файл — CBZ, CBR, PDF'
-              : 'Open file — CBZ, CBR, PDF'}
-          </Button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0.625rem' }}>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={importing || loadingDemo}
+              iconLeft={<Plus size={17} aria-hidden="true" />}
+              onClick={() => inputRef.current?.click()}
+            >
+              {locale === 'ru'
+                ? 'Открыть файл — CBZ, CBR, PDF'
+                : 'Open file — CBZ, CBR, PDF'}
+            </Button>
+            <Button
+              variant="secondary"
+              size="lg"
+              disabled={importing || loadingDemo}
+              iconLeft={<Sparkles size={16} aria-hidden="true" />}
+              onClick={() => void handleLoadDemo()}
+            >
+              {loadingDemo
+                ? t(locale, 'common.loading')
+                : locale === 'ru'
+                  ? 'Демо-комикс (4 стр.)'
+                  : 'Demo Comic (4p)'}
+            </Button>
+          </div>
         }
       />
       {statusBlock}

@@ -40,13 +40,15 @@ comicflip/
 │   ├── core/                   # [PURE TS, ZERO DOM/REACT] Domain types, shared interfaces, error codes
 │   │   ├── types.ts            # Book, Page, ReadingStatus, NormRect, Glossary, AI & Storage contracts
 │   │   ├── collection.ts       # Ported from v1 collection.js (title/issue inference, gaps, progress)
+│   │   ├── collector.ts        # 28-day reading calendar heatmap, streak & breakdown stats
 │   │   ├── page-layout.ts      # Ported from v1 page-layout.js (bubble matching, blocker trimming)
 │   │   └── errors.ts           # Typed error codes (no hardcoded localized strings in core)
 │   ├── engines/                # [PURE TS + WEB WORKERS, ZERO REACT] Heavy offline processing
-│   │   ├── archives/           # CBZ, CBR (worker), PDF (worker), magic-byte sniffer, ComicInfo.xml
+│   │   ├── archives/           # CBZ, CBR (worker), PDF (worker), demo-comic generator, ComicInfo.xml
 │   │   ├── cv/                 # bubble-detector.ts, reading-order.ts, lettering.ts, manga-lettering.ts + worker
-│   │   ├── upscale/            # neural-upscale.ts (WebGL2), sharpen.ts (HD fallback), upscale-cache.ts + worker
-│   │   └── paper-curl/         # paper-curl.ts (pure geometry + Canvas 2D renderer)
+│   │   ├── upscale/            # neural-webgl.ts (WebGL2), sharpen.ts (HD fallback), upscale-cache.ts, upscale-service.ts
+│   │   ├── paper-curl/         # paper-curl.ts (pure geometry + Canvas 2D renderer)
+│   │   └── sources/            # Modular online manga sources (MangaDex REST API v5)
 │   ├── ai/                     # [PURE TS, ZERO REACT] Multi-provider AI translation & assistant
 │   │   ├── registry.ts         # Provider registry, model catalog, capability flags
 │   │   ├── pipeline.ts         # 1-step Vision & 2-step (Vision/OCR -> Text Translation) + concurrency queue

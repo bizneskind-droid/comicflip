@@ -3,12 +3,13 @@ import {
   BookOpen,
   Bookmark,
   Clock,
+  Compass,
   LayoutGrid,
   Settings,
   Sparkles,
 } from 'lucide-react';
 import {
-  BrowserRouter,
+  HashRouter,
   Navigate,
   Route,
   Routes,
@@ -19,6 +20,7 @@ import type { PageTranslationResult } from './core/types';
 import { AppShell, type NavItem } from './design';
 import { createCvWorkerClient } from './engines/cv';
 import { AiSettingsPage } from './features/ai-settings';
+import { ExplorePage, OnlineReaderPage, OnlineTitlePage } from './features/explore';
 import {
   BookmarksPage,
   HistoryPage,
@@ -165,10 +167,33 @@ function AppRoutes() {
     [buildRegistry, locale],
   );
 
+  const handleTranslateOnlineImage = useCallback(
+    async (imageDataUrl: string, page: number): Promise<PageTranslationResult | null> => {
+      const { pipeline } = buildRegistry();
+      return pipeline.translatePage({
+        image: imageDataUrl,
+        boxes: [],
+        context: {
+          series: 'Online Chapter',
+          title: 'Online Chapter',
+          page,
+          direction: 'rtl',
+          targetLang: locale,
+        },
+      });
+    },
+    [buildRegistry, locale],
+  );
+
   const navItems = useMemo<NavItem[]>(
     () => [
       { id: '/', label: t(locale, 'nav.desk'), icon: <BookOpen size={18} aria-hidden="true" /> },
       { id: '/library', label: t(locale, 'nav.library'), icon: <LayoutGrid size={18} aria-hidden="true" /> },
+      {
+        id: '/explore',
+        label: locale === 'ru' ? 'Каталог' : 'Explore',
+        icon: <Compass size={18} aria-hidden="true" />,
+      },
       { id: '/history', label: t(locale, 'nav.history'), icon: <Clock size={18} aria-hidden="true" />, mobile: false },
       { id: '/bookmarks', label: t(locale, 'nav.bookmarks'), icon: <Bookmark size={18} aria-hidden="true" />, mobile: false },
       { id: '/ai', label: t(locale, 'nav.ai'), icon: <Sparkles size={18} aria-hidden="true" /> },
@@ -177,10 +202,13 @@ function AppRoutes() {
     [locale],
   );
 
-  const isReaderRoute = location.pathname.startsWith('/read/');
+  const isReaderRoute =
+    location.pathname.startsWith('/read/') || location.pathname.startsWith('/online-read/');
   const activeNavId = location.pathname.startsWith('/title/')
     ? '/library'
-    : (navItems.find((item) => item.id === location.pathname)?.id ?? '/');
+    : location.pathname.startsWith('/online/')
+      ? '/explore'
+      : (navItems.find((item) => item.id === location.pathname)?.id ?? '/');
 
   const handleGlobalImport = () => {
     fileInputRef.current?.click();
@@ -207,6 +235,10 @@ function AppRoutes() {
               cvClient={cvClient}
             />
           }
+        />
+        <Route
+          path="/online-read/:sourceId/:chapterId"
+          element={<OnlineReaderPage onTranslateImage={handleTranslateOnlineImage} />}
         />
       </Routes>
     );
@@ -235,6 +267,8 @@ function AppRoutes() {
         <Routes>
           <Route path="/" element={<ReadingDeskPage locale={locale} />} />
           <Route path="/library" element={<LibraryPage locale={locale} />} />
+          <Route path="/explore" element={<ExplorePage />} />
+          <Route path="/online/:sourceId/:mangaId" element={<OnlineTitlePage />} />
           <Route path="/history" element={<HistoryPage locale={locale} />} />
           <Route path="/bookmarks" element={<BookmarksPage locale={locale} />} />
           <Route path="/title/:bookId" element={<TitleDetailPage locale={locale} />} />
@@ -249,8 +283,8 @@ function AppRoutes() {
 
 export function App() {
   return (
-    <BrowserRouter>
+    <HashRouter>
       <AppRoutes />
-    </BrowserRouter>
+    </HashRouter>
   );
 }

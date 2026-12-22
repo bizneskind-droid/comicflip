@@ -952,7 +952,8 @@ input[type='range']:focus-visible::-moz-range-thumb {
     bottom: 0;
     z-index: var(--z-shell);
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     align-items: stretch;
     height: calc(var(--mobile-bar-h) + var(--safe-bottom));
     padding: 0 max(0.25rem, var(--safe-left)) var(--safe-bottom) max(0.25rem, var(--safe-right));

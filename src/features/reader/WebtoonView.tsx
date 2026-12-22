@@ -1,17 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import type { LocaleId, PageCvAnalysis, PageTranslationResult } from '../../core/types';
+import type {
+  LocaleId,
+  PageCvAnalysis,
+  PageTranslationResult,
+  UpscaleQuality,
+} from '../../core/types';
+import type { UpscaleService } from '../../engines/upscale';
+import type { UpscaleStatus } from './SinglePageView';
 import { TranslationOverlay } from './TranslationOverlay';
 
 const LOAD_RADIUS = 4;
 const DEFAULT_ASPECT_RATIO = 0.69;
 
 export interface WebtoonViewProps {
+  bookId: string;
   pageCount: number;
   currentPage: number;
   pageUrls: Record<number, string>;
   pageRatios: Record<number, number>;
   cvByPage: Record<number, PageCvAnalysis>;
   translationsByPage: Record<number, PageTranslationResult>;
+  upscaleQuality: UpscaleQuality;
+  upscaleService: UpscaleService;
   aiOverlayEnabled: boolean;
   peekingOriginal: boolean;
   locale: LocaleId;
@@ -19,42 +29,132 @@ export interface WebtoonViewProps {
   onEnsurePageUrl: (page: number) => void;
   onEvictDistant: (center: number, keepRadius?: number) => void;
   onImageLoaded: (page: number, img: HTMLImageElement) => void;
+  onUpscaleStatusChange?: (page: number, status: UpscaleStatus) => void;
   onUpdateTranslationItem: (page: number, itemId: number, translation: string, itemIndex?: number) => void | Promise<void>;
   onAddGlossaryTerm: (source: string, target: string) => void | Promise<void>;
 }
 
 interface WebtoonSlotProps {
+  bookId: string;
   page: number;
   active: boolean;
   ratio: number;
   url: string | undefined;
   cvAnalysis: PageCvAnalysis | undefined;
   translation: PageTranslationResult | undefined;
+  upscaleQuality: UpscaleQuality;
+  upscaleService: UpscaleService;
   aiOverlayEnabled: boolean;
   peekingOriginal: boolean;
   locale: LocaleId;
   onImageLoaded: (page: number, img: HTMLImageElement) => void;
+  onUpscaleStatusChange?: (page: number, status: UpscaleStatus) => void;
   onUpdateTranslationItem: (page: number, itemId: number, translation: string, itemIndex?: number) => void | Promise<void>;
   onAddGlossaryTerm: (source: string, target: string) => void | Promise<void>;
   registerSlot: (page: number, el: HTMLDivElement | null) => void;
 }
 
 function WebtoonSlot({
+  bookId,
   page,
   active,
   ratio,
   url,
   cvAnalysis,
   translation,
+  upscaleQuality,
+  upscaleService,
   aiOverlayEnabled,
   peekingOriginal,
   locale,
   onImageLoaded,
+  onUpscaleStatusChange,
   onUpdateTranslationItem,
   onAddGlossaryTerm,
   registerSlot,
 }: WebtoonSlotProps) {
   const [imgEl, setImgEl] = useState<HTMLImageElement | null>(null);
+  const [loadVersion, setLoadVersion] = useState(0);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [hasUpscale, setHasUpscale] = useState(false);
+
+  useEffect(() => {
+    setHasUpscale(false);
+    if (!active || !url || upscaleQuality === 'off' || peekingOriginal) {
+      if (active) {
+        onUpscaleStatusChange?.(page, { state: 'idle', quality: upscaleQuality });
+      }
+      return;
+    }
+    if (!imgEl || !imgEl.complete || imgEl.naturalWidth <= 0) {
+      return;
+    }
+
+    const controller = new AbortController();
+    onUpscaleStatusChange?.(page, { state: 'working', progress: 0, quality: upscaleQuality });
+    void (async () => {
+      try {
+        const result = await upscaleService.enhancePage({
+          bookId,
+          pageIndex: page,
+          image: imgEl,
+          quality: upscaleQuality,
+          signal: controller.signal,
+          onProgress: (fraction) => {
+            if (!controller.signal.aborted) {
+              onUpscaleStatusChange?.(page, {
+                state: 'working',
+                progress: fraction,
+                quality: upscaleQuality,
+              });
+            }
+          },
+        });
+        if (controller.signal.aborted || !result.canvas || !canvasRef.current) {
+          if (!controller.signal.aborted) {
+            onUpscaleStatusChange?.(page, { state: 'idle', quality: upscaleQuality });
+          }
+          return;
+        }
+        const target = canvasRef.current;
+        target.width = result.canvas.width;
+        target.height = result.canvas.height;
+        const ctx = target.getContext('2d');
+        if (!ctx) {
+          onUpscaleStatusChange?.(page, { state: 'idle', quality: upscaleQuality });
+          return;
+        }
+        ctx.clearRect(0, 0, target.width, target.height);
+        ctx.drawImage(result.canvas, 0, 0);
+        setHasUpscale(true);
+        onUpscaleStatusChange?.(page, {
+          state: result.fallbackReason ? 'fallback' : 'ready',
+          quality: upscaleQuality,
+          fallbackReason: result.fallbackReason,
+        });
+      } catch {
+        if (!controller.signal.aborted) {
+          setHasUpscale(false);
+          onUpscaleStatusChange?.(page, { state: 'idle', quality: upscaleQuality });
+        }
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    bookId,
+    page,
+    active,
+    url,
+    imgEl,
+    loadVersion,
+    upscaleQuality,
+    upscaleService,
+    peekingOriginal,
+    onUpscaleStatusChange,
+  ]);
 
   return (
     <div
@@ -75,8 +175,15 @@ function WebtoonSlot({
             onLoad={(e) => {
               const img = e.currentTarget;
               setImgEl(img);
+              setLoadVersion((v) => v + 1);
               onImageLoaded(page, img);
             }}
+          />
+          <canvas
+            ref={canvasRef}
+            className="cf-page-upscale-canvas"
+            style={{ opacity: hasUpscale && upscaleQuality !== 'off' && !peekingOriginal ? 1 : 0 }}
+            aria-hidden="true"
           />
           <TranslationOverlay
             page={page}
@@ -97,12 +204,15 @@ function WebtoonSlot({
 }
 
 export function WebtoonView({
+  bookId,
   pageCount,
   currentPage,
   pageUrls,
   pageRatios,
   cvByPage,
   translationsByPage,
+  upscaleQuality,
+  upscaleService,
   aiOverlayEnabled,
   peekingOriginal,
   locale,
@@ -110,6 +220,7 @@ export function WebtoonView({
   onEnsurePageUrl,
   onEvictDistant,
   onImageLoaded,
+  onUpscaleStatusChange,
   onUpdateTranslationItem,
   onAddGlossaryTerm,
 }: WebtoonViewProps) {
@@ -188,16 +299,20 @@ export function WebtoonView({
           return (
             <WebtoonSlot
               key={page}
+              bookId={bookId}
               page={page}
               active={active}
               ratio={ratio}
               url={pageUrls[page]}
               cvAnalysis={cvByPage[page]}
               translation={translationsByPage[page]}
+              upscaleQuality={upscaleQuality}
+              upscaleService={upscaleService}
               aiOverlayEnabled={aiOverlayEnabled}
               peekingOriginal={peekingOriginal}
               locale={locale}
               onImageLoaded={onImageLoaded}
+              onUpscaleStatusChange={onUpscaleStatusChange}
               onUpdateTranslationItem={onUpdateTranslationItem}
               onAddGlossaryTerm={onAddGlossaryTerm}
               registerSlot={registerSlot}
