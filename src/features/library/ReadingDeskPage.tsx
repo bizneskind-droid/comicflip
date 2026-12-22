@@ -183,17 +183,17 @@ export function ReadingDeskPage({ locale = 'ru' }: ReadingDeskPageProps) {
               >
                 {t(locale, 'library.openTitle')}
               </Button>
+              <ImportDropzone locale={locale} variant="button" />
             </div>
           </div>
         </section>
       ) : (
         <header className="cf-page__header">
           <h1 className="cf-page__heading">{t(locale, 'nav.desk')}</h1>
-          <p className="cf-page__meta">000</p>
         </header>
       )}
 
-      <ImportDropzone locale={locale} prominent={books.length === 0} />
+      {books.length > 0 ? <ImportDropzone locale={locale} variant="status" /> : null}
 
       {books.length > 0 ? (
         <>
@@ -350,11 +350,7 @@ export function ReadingDeskPage({ locale = 'ru' }: ReadingDeskPageProps) {
           )}
         </>
       ) : (
-        <EmptyState
-          icon={<BookOpen size={30} />}
-          title={t(locale, 'library.emptyTitle')}
-          description={t(locale, 'library.emptyDescription')}
-        />
+        <ImportDropzone locale={locale} variant="empty" />
       )}
 
       {preview && preview.book.coverKey && coverUrls[preview.book.coverKey] ? (

@@ -247,37 +247,27 @@ export function SettingsPage() {
 
   return (
     <div className="cf-container cf-settings-page">
-      <header className="cf-page-header">
-        <div>
-          <p className="cf-page-eyebrow">
-            {locale === 'ru' ? 'Оформление, сеть и кэш' : 'Appearance, Network & Cache'}
-          </p>
-          <h1 className="cf-page-title">{t(locale, 'settings.title')}</h1>
-        </div>
+      <header className="cf-settings-header">
+        <h1 className="cf-settings-title">{t(locale, 'settings.title')}</h1>
       </header>
 
       {/* Appearance & Language */}
       <section className="cf-settings-card" aria-labelledby="cf-set-appearance">
-        <div className="cf-settings-card__header">
-          <h2 id="cf-set-appearance" className="cf-settings-card__title">
-            {t(locale, 'settings.appearance')}
-          </h2>
-          <span className="cf-settings-card__meta">
-            {theme} · {locale.toUpperCase()}
-          </span>
-        </div>
+        <h2 id="cf-set-appearance" className="cf-settings-card__title">
+          {t(locale, 'settings.appearance')}
+        </h2>
 
         <div className="cf-theme-grid" role="group" aria-label={t(locale, 'settings.theme')}>
           {(
             [
               {
                 id: 'obsidian-archive' as ThemeId,
-                label: t(locale, 'settings.themeObsidian'),
+                label: 'Obsidian',
                 swatch: 'obsidian',
               },
               {
                 id: 'archival-paper' as ThemeId,
-                label: t(locale, 'settings.themePaper'),
+                label: 'Paper',
                 swatch: 'paper',
               },
             ] as const
@@ -365,86 +355,92 @@ export function SettingsPage() {
 
       {/* CORS Proxy */}
       <section className="cf-settings-card" aria-labelledby="cf-set-network">
-        <div className="cf-settings-card__header">
-          <h2 id="cf-set-network" className="cf-settings-card__title">
-            {t(locale, 'settings.network')}
-          </h2>
-          <span className="cf-settings-card__meta">Web BYOK</span>
-        </div>
-
-        <label className="cf-checkbox-label">
-          <input
-            type="checkbox"
-            className="cf-checkbox"
-            checked={useCorsProxy}
-            onChange={(e) => setUseCorsProxy(e.target.checked)}
-          />
-          <span>
-            {locale === 'ru' ? 'Использовать CORS-прокси в браузере' : 'Enable CORS proxy on Web'}
-          </span>
-        </label>
-
-        <div className="cf-settings-grid">
-          <div className="cf-field">
-            <label className="cf-field__label" htmlFor="cf-set-proxy-url">
-              {t(locale, 'settings.corsProxy')}
-            </label>
-            <input
-              id="cf-set-proxy-url"
-              className="cf-input cf-input--mono"
-              value={corsProxyUrl}
-              onChange={(e) => setCorsProxyUrl(e.target.value)}
-              placeholder="https://proxy.example.workers.dev"
-            />
-          </div>
-
-          <div className="cf-field">
-            <label className="cf-field__label" htmlFor="cf-set-proxy-token">
-              X-Proxy-Token ({locale === 'ru' ? 'опционально' : 'optional'})
-            </label>
-            <input
-              id="cf-set-proxy-token"
-              type="password"
-              autoComplete="off"
-              className="cf-input cf-input--mono"
-              value={corsProxyToken}
-              onChange={(e) => setCorsProxyToken(e.target.value)}
-              placeholder="••••••••"
-            />
-          </div>
-        </div>
-
-        <div className="cf-settings-actions">
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={proxyTesting}
-            iconLeft={<RefreshCw size={13} aria-hidden="true" />}
-            onClick={() => void handleTestProxy()}
-          >
-            {proxyTesting ? t(locale, 'common.loading') : t(locale, 'ai.testConnection')}
-          </Button>
-          {proxyStatus ? (
-            <span
-              className={`cf-notice-msg cf-notice-msg--${proxyStatus.tone}`}
-              role="status"
-            >
-              {proxyStatus.text}
+        <details className="cf-settings-details" open={useCorsProxy}>
+          <summary className="cf-settings-summary">
+            <h2 id="cf-set-network" className="cf-settings-card__title">
+              {t(locale, 'settings.network')}
+            </h2>
+            <span className="cf-settings-card__meta">
+              {useCorsProxy ? t(locale, 'common.on') : t(locale, 'common.off')}
             </span>
-          ) : null}
-        </div>
+          </summary>
 
-        <p className="cf-field__hint">
-          {t(locale, 'settings.corsProxyHint')}{' '}
-          <code>packages/cors-proxy</code>
-        </p>
+          <div className="cf-settings-details__body">
+            <label className="cf-checkbox-label">
+              <input
+                type="checkbox"
+                className="cf-checkbox"
+                checked={useCorsProxy}
+                onChange={(e) => setUseCorsProxy(e.target.checked)}
+              />
+              <span>
+                {locale === 'ru' ? 'Использовать CORS-прокси в браузере' : 'Enable CORS proxy on Web'}
+              </span>
+            </label>
+
+            <div className="cf-settings-grid">
+              <div className="cf-field">
+                <label className="cf-field__label" htmlFor="cf-set-proxy-url">
+                  {t(locale, 'settings.corsProxy')}
+                </label>
+                <input
+                  id="cf-set-proxy-url"
+                  className="cf-input cf-input--mono"
+                  value={corsProxyUrl}
+                  onChange={(e) => setCorsProxyUrl(e.target.value)}
+                  placeholder="https://proxy.example.workers.dev"
+                />
+              </div>
+
+              <div className="cf-field">
+                <label className="cf-field__label" htmlFor="cf-set-proxy-token">
+                  X-Proxy-Token ({locale === 'ru' ? 'опционально' : 'optional'})
+                </label>
+                <input
+                  id="cf-set-proxy-token"
+                  type="password"
+                  autoComplete="off"
+                  className="cf-input cf-input--mono"
+                  value={corsProxyToken}
+                  onChange={(e) => setCorsProxyToken(e.target.value)}
+                  placeholder="••••••••"
+                />
+              </div>
+            </div>
+
+            <div className="cf-settings-actions">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={proxyTesting}
+                iconLeft={<RefreshCw size={13} aria-hidden="true" />}
+                onClick={() => void handleTestProxy()}
+              >
+                {proxyTesting ? t(locale, 'common.loading') : t(locale, 'ai.testConnection')}
+              </Button>
+              {proxyStatus ? (
+                <span
+                  className={`cf-notice-msg cf-notice-msg--${proxyStatus.tone}`}
+                  role="status"
+                >
+                  {proxyStatus.text}
+                </span>
+              ) : null}
+            </div>
+
+            <p className="cf-field__hint">
+              {t(locale, 'settings.corsProxyHint')}{' '}
+              <code>packages/cors-proxy</code>
+            </p>
+          </div>
+        </details>
       </section>
 
       {/* Upscaler & Cache */}
       <section className="cf-settings-card" aria-labelledby="cf-set-upscale">
         <div className="cf-settings-card__header">
           <h2 id="cf-set-upscale" className="cf-settings-card__title">
-            {t(locale, 'upscale.title')} &amp; {t(locale, 'upscale.cacheTitle')}
+            {locale === 'ru' ? 'Апскейл и кэш' : 'Upscale & Cache'}
           </h2>
           <span className="cf-settings-card__meta">
             {t(locale, 'upscale.cacheEntries', { count: cacheStats?.entries ?? 0 })}
@@ -599,23 +595,25 @@ export function SettingsPage() {
       </section>
 
       <section className="cf-settings-card" aria-labelledby="cf-set-about">
-        <div className="cf-settings-card__header">
-          <h2 id="cf-set-about" className="cf-settings-card__title">
-            {t(locale, 'settings.about')}
-          </h2>
-          <span className="cf-settings-card__meta">
-            {t(locale, 'settings.version', { version: '2.0.0-alpha.1' })}
-          </span>
-        </div>
+        <details className="cf-settings-details">
+          <summary className="cf-settings-summary">
+            <h2 id="cf-set-about" className="cf-settings-card__title">
+              {t(locale, 'settings.about')}
+            </h2>
+            <span className="cf-settings-card__meta">2.0.0-alpha.1</span>
+          </summary>
 
-        <ul className="cf-licenses-list">
-          {THIRD_PARTY_NOTICES.map(([name, license]) => (
-            <li key={name}>
-              <strong>{name}</strong>
-              <span>{license}</span>
-            </li>
-          ))}
-        </ul>
+          <div className="cf-settings-details__body">
+            <ul className="cf-licenses-list">
+              {THIRD_PARTY_NOTICES.map(([name, license]) => (
+                <li key={name}>
+                  <strong>{name}</strong>
+                  <span>{license}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </details>
       </section>
     </div>
   );

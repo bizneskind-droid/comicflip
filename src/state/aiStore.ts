@@ -111,7 +111,7 @@ function mergeWithPresets(saved: ProviderConfig[] | undefined): ProviderConfig[]
 const DEFAULT_PIPELINE: TranslationPipelineConfig = {
   mode: 'auto',
   visionProviderId: 'gemini',
-  visionModelId: 'gemini-2.0-flash',
+  visionModelId: 'gemini-2.5-flash',
   textProviderId: '',
   textModelId: '',
   maxConcurrency: 2,
@@ -234,7 +234,7 @@ export const useAiStore = create<AiStore>()(
           const nextPipeline = { ...state.pipeline };
           if (nextPipeline.visionProviderId === providerId) {
             nextPipeline.visionProviderId = 'gemini';
-            nextPipeline.visionModelId = 'gemini-2.0-flash';
+            nextPipeline.visionModelId = 'gemini-2.5-flash';
           }
           if (nextPipeline.textProviderId === providerId) {
             nextPipeline.textProviderId = '';

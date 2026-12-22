@@ -101,15 +101,20 @@ export function LibraryPage({ locale = 'ru' }: LibraryPageProps) {
   return (
     <div ref={rootRef} className="cf-page">
       <header className="cf-page__header">
-        <h1 className="cf-page__heading">{t(locale, 'nav.library')}</h1>
-        <p className="cf-page__meta">
-          {String(stats.total).padStart(3, '0')} · {stats.series}{' '}
-          {locale === 'ru' ? 'сер.' : 'ser.'} · {stats.pages}{' '}
-          {locale === 'ru' ? 'стр.' : 'p.'}
-        </p>
+        <div className="cf-page__header-main">
+          <h1 className="cf-page__heading">{t(locale, 'nav.library')}</h1>
+          {stats.total > 0 ? (
+            <p className="cf-page__meta">
+              {stats.total} {locale === 'ru' ? 'кн.' : 'items'} · {stats.series}{' '}
+              {locale === 'ru' ? 'сер.' : 'ser.'} · {stats.pages}{' '}
+              {locale === 'ru' ? 'стр.' : 'p.'}
+            </p>
+          ) : null}
+        </div>
+        {books.length > 0 ? <ImportDropzone locale={locale} variant="button" /> : null}
       </header>
 
-      <ImportDropzone locale={locale} />
+      {books.length > 0 ? <ImportDropzone locale={locale} variant="status" /> : null}
 
       {gaps.length > 0 ? (
         <div className="cf-gap-banner">
@@ -123,7 +128,11 @@ export function LibraryPage({ locale = 'ru' }: LibraryPageProps) {
         </div>
       ) : null}
 
-      <div className="cf-lib-toolbar">
+      {books.length === 0 ? (
+        <ImportDropzone locale={locale} variant="empty" />
+      ) : (
+        <>
+          <div className="cf-lib-toolbar">
         <div className="cf-status-rail">
           <button
             type="button"
@@ -228,13 +237,13 @@ export function LibraryPage({ locale = 'ru' }: LibraryPageProps) {
         </div>
       </div>
 
-      {filteredBooks.length === 0 ? (
-        <EmptyState
-          icon={<BookOpen size={28} />}
-          title={t(locale, 'library.emptyTitle')}
-          description={t(locale, 'library.emptyDescription')}
-        />
-      ) : viewMode === 'grid' ? (
+          {filteredBooks.length === 0 ? (
+            <EmptyState
+              icon={<BookOpen size={28} />}
+              title={t(locale, 'common.none')}
+              description={t(locale, 'library.emptyDescription')}
+            />
+          ) : viewMode === 'grid' ? (
         <div ref={listRef} className="cf-editorial-grid">
           {filteredBooks.map((book) => {
             const progress = computeProgress(book);
@@ -284,6 +293,8 @@ export function LibraryPage({ locale = 'ru' }: LibraryPageProps) {
             />
           ))}
         </div>
+      )}
+        </>
       )}
 
       {preview && preview.book.coverKey && coverUrls[preview.book.coverKey] ? (

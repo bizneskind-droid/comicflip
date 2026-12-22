@@ -8,6 +8,8 @@ export interface ProviderPreset {
   requiresApiKey: boolean;
   defaultVisionModel?: string;
   defaultTextModel?: string;
+  suggestedVisionModels?: ReadonlyArray<string>;
+  suggestedTextModels?: ReadonlyArray<string>;
   freeOnly?: boolean;
   notes?: string;
 }
@@ -19,8 +21,10 @@ export const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     name: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
     requiresApiKey: true,
-    defaultVisionModel: 'gpt-4.1-mini',
-    defaultTextModel: 'gpt-4.1-nano',
+    defaultVisionModel: 'gpt-5.4-mini',
+    defaultTextModel: 'gpt-5-nano',
+    suggestedVisionModels: ['gpt-5.4-mini', 'gpt-5.4', 'gpt-4.1-mini'],
+    suggestedTextModels: ['gpt-5-nano', 'gpt-5.4-mini', 'gpt-4.1-nano'],
   },
   {
     id: 'anthropic',
@@ -28,8 +32,10 @@ export const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     name: 'Anthropic Claude',
     baseUrl: 'https://api.anthropic.com',
     requiresApiKey: true,
-    defaultVisionModel: 'claude-3-5-sonnet-20241022',
-    defaultTextModel: 'claude-3-5-haiku-20241022',
+    defaultVisionModel: 'claude-sonnet-4-6',
+    defaultTextModel: 'claude-haiku-4-5-20251001',
+    suggestedVisionModels: ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5-20251001'],
+    suggestedTextModels: ['claude-haiku-4-5-20251001', 'claude-sonnet-4-6'],
   },
   {
     id: 'gemini',
@@ -37,8 +43,10 @@ export const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     name: 'Google Gemini',
     baseUrl: 'https://generativelanguage.googleapis.com',
     requiresApiKey: true,
-    defaultVisionModel: 'gemini-2.0-flash',
-    defaultTextModel: 'gemini-2.0-flash-lite',
+    defaultVisionModel: 'gemini-2.5-flash',
+    defaultTextModel: 'gemini-2.5-flash-lite',
+    suggestedVisionModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
+    suggestedTextModels: ['gemini-2.5-flash-lite', 'gemini-2.5-flash'],
   },
   {
     id: 'openrouter',
@@ -46,8 +54,19 @@ export const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     name: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',
     requiresApiKey: true,
-    defaultVisionModel: 'openrouter/free',
+    defaultVisionModel: 'google/gemini-2.5-flash',
     defaultTextModel: 'openrouter/free',
+    suggestedVisionModels: [
+      'google/gemini-2.5-flash',
+      'anthropic/claude-sonnet-4.6',
+      'openai/gpt-5.4-mini',
+      'openrouter/free',
+    ],
+    suggestedTextModels: [
+      'openrouter/free',
+      'deepseek/deepseek-chat-v3-0324',
+      'google/gemini-2.5-flash-lite',
+    ],
     freeOnly: false,
   },
   {
@@ -57,6 +76,7 @@ export const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     baseUrl: 'https://api.deepseek.com/v1',
     requiresApiKey: true,
     defaultTextModel: 'deepseek-chat',
+    suggestedTextModels: ['deepseek-chat', 'deepseek-reasoner'],
     notes: 'Text-only translation (great as Step B in 2-step mode)',
   },
   {
@@ -74,8 +94,10 @@ export const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     name: 'xAI (Grok)',
     baseUrl: 'https://api.x.ai/v1',
     requiresApiKey: true,
-    defaultVisionModel: 'grok-2-vision-1212',
-    defaultTextModel: 'grok-3-mini',
+    defaultVisionModel: 'grok-4',
+    defaultTextModel: 'grok-4-fast',
+    suggestedVisionModels: ['grok-4', 'grok-4-fast'],
+    suggestedTextModels: ['grok-4-fast', 'grok-3-mini'],
   },
   {
     id: 'mistral',
@@ -83,8 +105,9 @@ export const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     name: 'Mistral',
     baseUrl: 'https://api.mistral.ai/v1',
     requiresApiKey: true,
-    defaultVisionModel: 'pixtral-12b-2409',
+    defaultVisionModel: 'mistral-medium-latest',
     defaultTextModel: 'mistral-small-latest',
+    suggestedVisionModels: ['mistral-medium-latest', 'pixtral-large-latest'],
   },
   {
     id: 'together',
@@ -110,8 +133,10 @@ export const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     name: 'Ollama (Local)',
     baseUrl: 'http://127.0.0.1:11434/v1',
     requiresApiKey: false,
-    defaultVisionModel: 'llama3.2-vision',
-    defaultTextModel: 'qwen2.5:7b',
+    defaultVisionModel: 'qwen2.5vl:7b',
+    defaultTextModel: 'qwen3:8b',
+    suggestedVisionModels: ['qwen2.5vl:7b', 'gemma3:12b'],
+    suggestedTextModels: ['qwen3:8b', 'gemma3:4b'],
   },
   {
     id: 'lm-studio',
@@ -125,6 +150,8 @@ export const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     kind: 'chatgpt-oauth',
     name: 'ChatGPT Plan (Android OAuth)',
     requiresApiKey: false,
+    defaultVisionModel: 'gpt-5.4-mini',
+    defaultTextModel: 'gpt-5.4-mini',
     notes: 'Official OpenAI SIWC OAuth flow on Android',
   },
 ];

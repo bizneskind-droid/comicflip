@@ -1,24 +1,32 @@
-import { useRef, useState, type DragEvent } from 'react';
-import { Upload, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, Plus, X } from 'lucide-react';
 import type { LocaleId } from '../../core/types';
 import { errorMessage, t } from '../../i18n';
-import { Button } from '../../design';
+import { Button, EmptyState } from '../../design';
 import { useLibraryStore } from '../../state/libraryStore';
 
 export interface ImportDropzoneProps {
   locale?: LocaleId;
   prominent?: boolean;
+  variant?: 'empty' | 'button' | 'status';
   className?: string;
 }
 
 const ACCEPTED_EXTENSIONS = '.cbz,.cbr,.zip,.rar,.pdf';
 
+function hasFiles(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer?.types ?? []).includes('Files');
+}
+
 export function ImportDropzone({
   locale = 'ru',
   prominent = false,
+  variant,
   className,
 }: ImportDropzoneProps) {
+  const mode = variant ?? (prominent ? 'empty' : 'button');
   const inputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
   const [dragging, setDragging] = useState(false);
 
   const importing = useLibraryStore((s) => s.importing);
@@ -32,120 +40,187 @@ export function ImportDropzone({
     void importFiles(files);
   };
 
-  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    if (!dragging) setDragging(true);
-  };
+  useEffect(() => {
+    if (mode === 'status') return;
+    const isDesktop =
+      typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches;
+    if (!isDesktop) return;
 
-  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
-    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-    setDragging(false);
-  };
+    const onDragEnter = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      dragDepthRef.current += 1;
+      setDragging(true);
+    };
 
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setDragging(false);
-    handleFiles(event.dataTransfer.files);
-  };
+    const onDragOver = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+    };
+
+    const onDragLeave = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) setDragging(false);
+    };
+
+    const onDrop = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      dragDepthRef.current = 0;
+      setDragging(false);
+      handleFiles(event.dataTransfer?.files ?? null);
+    };
+
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  });
 
   const progressPct =
     importProgress && importProgress.totalPages > 0
       ? Math.round((importProgress.page / importProgress.totalPages) * 100)
       : 0;
 
-  return (
-    <div
-      className={[
-        'cf-dropzone',
-        dragging && 'cf-dropzone--active',
-        prominent && 'cf-dropzone--prominent',
-        className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
-    >
-      <input
-        ref={inputRef}
-        type="file"
-        multiple
-        accept={ACCEPTED_EXTENSIONS}
-        className="sr-only"
-        onChange={(event) => {
-          handleFiles(event.target.files);
-          event.target.value = '';
-        }}
-      />
-
-      <div className="cf-dropzone__row">
-        <div className="cf-dropzone__lead">
-          <Upload size={18} aria-hidden="true" />
-          <span>{t(locale, 'library.dropzoneHint')}</span>
-        </div>
-        <Button
-          variant={prominent ? 'primary' : 'secondary'}
-          size={prominent ? 'lg' : 'sm'}
-          disabled={importing}
-          onClick={() => inputRef.current?.click()}
-        >
-          {t(locale, 'library.importCta')}
-        </Button>
-      </div>
-
-      {importProgress ? (
-        <div className="cf-dropzone__progress" aria-live="polite">
-          <div className="cf-dropzone__progress-label">
-            <span>
-              [{importProgress.fileIndex}/{importProgress.totalFiles}] {importProgress.currentFile}
-            </span>
-            <span>
-              {importProgress.totalPages > 0
-                ? `${importProgress.page} / ${importProgress.totalPages}`
-                : t(locale, 'common.loading')}
-            </span>
-          </div>
-          <div className="cf-dropzone__bar" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
-            <div className="cf-dropzone__bar-fill" style={{ width: `${progressPct}%` }} />
-          </div>
-        </div>
-      ) : null}
-
-      {importErrors.length > 0 ? (
-        <div className="cf-dropzone__errors" role="alert">
-          {importErrors.map((err) => (
-            <div
-              key={err.id}
-              className={[
-                'cf-dropzone__error-item',
-                err.duplicate && 'cf-dropzone__error-item--dup',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-            >
+  const statusBlock =
+    importProgress || importErrors.length > 0 ? (
+      <div className={['cf-import-status', className].filter(Boolean).join(' ')}>
+        {importProgress ? (
+          <div className="cf-dropzone__progress" aria-live="polite">
+            <div className="cf-dropzone__progress-label">
               <span>
-                <strong>{err.filename}</strong>:{' '}
-                {err.duplicate
-                  ? locale === 'ru'
-                    ? 'Файл уже есть в библиотеке (дубликат пропущен).'
-                    : 'Already in library (duplicate skipped).'
-                  : errorMessage(locale, err.code)}
+                [{importProgress.fileIndex}/{importProgress.totalFiles}]{' '}
+                {importProgress.currentFile}
+              </span>
+              <span>
+                {importProgress.totalPages > 0
+                  ? `${importProgress.page} / ${importProgress.totalPages}`
+                  : t(locale, 'common.loading')}
               </span>
             </div>
-          ))}
-          <div>
-            <Button
-              variant="ghost"
-              size="sm"
-              iconLeft={<X size={14} aria-hidden="true" />}
-              onClick={clearImportErrors}
+            <div
+              className="cf-dropzone__bar"
+              role="progressbar"
+              aria-valuenow={progressPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
             >
-              {t(locale, 'common.dismiss')}
-            </Button>
+              <div className="cf-dropzone__bar-fill" style={{ width: `${progressPct}%` }} />
+            </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+
+        {importErrors.length > 0 ? (
+          <div className="cf-dropzone__errors" role="alert">
+            {importErrors.map((err) => (
+              <div
+                key={err.id}
+                className={[
+                  'cf-dropzone__error-item',
+                  err.duplicate && 'cf-dropzone__error-item--dup',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <span>
+                  <strong>{err.filename}</strong>:{' '}
+                  {err.duplicate
+                    ? locale === 'ru'
+                      ? 'Файл уже есть в библиотеке (дубликат пропущен).'
+                      : 'Already in library (duplicate skipped).'
+                    : errorMessage(locale, err.code)}
+                </span>
+              </div>
+            ))}
+            <div>
+              <Button
+                variant="ghost"
+                size="sm"
+                iconLeft={<X size={14} aria-hidden="true" />}
+                onClick={clearImportErrors}
+              >
+                {t(locale, 'common.dismiss')}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    ) : null;
+
+  if (mode === 'status') {
+    return statusBlock;
+  }
+
+  const dropVeil = dragging ? (
+    <div className="cf-drop-veil" aria-hidden="true">
+      <div className="cf-drop-veil__label">{t(locale, 'library.dropzoneHint')}</div>
     </div>
+  ) : null;
+
+  const fileInput = (
+    <input
+      ref={inputRef}
+      type="file"
+      multiple
+      accept={ACCEPTED_EXTENSIONS}
+      className="sr-only"
+      onChange={(event) => {
+        handleFiles(event.target.files);
+        event.target.value = '';
+      }}
+    />
+  );
+
+  if (mode === 'button') {
+    return (
+      <>
+        {fileInput}
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={importing}
+          iconLeft={<Plus size={15} aria-hidden="true" />}
+          className={className}
+          onClick={() => inputRef.current?.click()}
+        >
+          {locale === 'ru' ? 'Добавить' : 'Add'}
+        </Button>
+        {dropVeil}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {fileInput}
+      <EmptyState
+        icon={<BookOpen size={30} />}
+        title={t(locale, 'library.emptyTitle')}
+        description={t(locale, 'library.emptyDescription')}
+        className={className}
+        action={
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={importing}
+            iconLeft={<Plus size={17} aria-hidden="true" />}
+            onClick={() => inputRef.current?.click()}
+          >
+            {locale === 'ru'
+              ? 'Открыть файл — CBZ, CBR, PDF'
+              : 'Open file — CBZ, CBR, PDF'}
+          </Button>
+        }
+      />
+      {statusBlock}
+      {dropVeil}
+    </>
   );
 }

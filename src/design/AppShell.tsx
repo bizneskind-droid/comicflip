@@ -139,16 +139,6 @@ export function AppShell({
             </button>
           );
         })}
-        {onImport ? (
-          <button
-            type="button"
-            className="cf-bottom-bar__import"
-            aria-label={importLabel}
-            onClick={onImport}
-          >
-            <Plus size={20} aria-hidden="true" />
-          </button>
-        ) : null}
       </nav>
     </div>
   );

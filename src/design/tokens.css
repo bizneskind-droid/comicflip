@@ -5,20 +5,20 @@
   color-scheme: dark;
 
   /* Surfaces & Ink */
-  --ground: #0A0A0C;
-  --surface: #121317;
-  --surface-elevated: #191B21;
-  --ink: #F2F0E8;
-  --muted: #908E86;
-  --line: rgba(242, 240, 232, 0.12);
-  --line-strong: rgba(242, 240, 232, 0.24);
+  --ground: #0B0B0D;
+  --surface: #141418;
+  --surface-elevated: #1C1C22;
+  --ink: #F2F0EB;
+  --muted: #8E8D8A;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
   --accent: #E63B2E;
-  --accent-ink: #F2F0E8;
-  --curtain: #050506;
+  --accent-ink: #F5F4F0;
+  --curtain: #070709;
   --danger: #E63B2E;
-  --hud-bg: rgba(10, 10, 12, 0.84);
-  --scrim: rgba(5, 5, 6, 0.72);
-  --preview-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  --hud-bg: rgba(11, 11, 13, 0.86);
+  --scrim: rgba(5, 5, 7, 0.72);
+  --preview-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
 
   /* Anixart status dots (archival muted tones; vermilion reserved for reading) */
   --status-reading: var(--accent);
@@ -35,8 +35,9 @@
   --t-meta: 0.75rem;
 
   /* Shape & Radii */
-  --r-plate: 2px;
-  --r-control: 6px;
+  --r-plate: 4px;
+  --r-control: 10px;
+  --r-card: 14px;
   --r-pill: 999px;
 
   /* Spacing & Layout */
