@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { PROVIDER_PRESETS } from '../../ai';
 import type { AIModelInfo, ProviderConfig } from '../../core/types';
 import { Button, Modal } from '../../design';
 import { t } from '../../i18n';
@@ -12,8 +11,6 @@ export interface ProviderFormModalProps {
   provider: ProviderConfig | null;
   onClose: () => void;
 }
-
-const PRESET_BY_ID = new Map(PROVIDER_PRESETS.map((p) => [p.id, p]));
 
 function slugifyId(name: string): string {
   const base = name
@@ -69,25 +66,10 @@ export function ProviderFormModal({ open, provider, onClose }: ProviderFormModal
 
   const isEdit = provider !== null;
   const isPreset = provider ? isPresetProvider(provider.id) : false;
-  const preset = provider ? PRESET_BY_ID.get(provider.id) : undefined;
   const isOAuth = provider?.kind === 'chatgpt-oauth';
   const isOpenRouter = provider?.kind === 'openrouter';
   const isOllama = provider?.kind === 'ollama';
   const hasExistingKey = provider ? Boolean(configuredIds[provider.id]) : false;
-
-  const suggestedVisionModels = Array.from(
-    new Set([
-      ...(preset?.suggestedVisionModels ?? []),
-      ...(preset?.defaultVisionModel ? [preset.defaultVisionModel] : []),
-    ]),
-  );
-
-  const suggestedTextModels = Array.from(
-    new Set([
-      ...(preset?.suggestedTextModels ?? []),
-      ...(preset?.defaultTextModel ? [preset.defaultTextModel] : []),
-    ]),
-  );
 
   useEffect(() => {
     if (!open) return;
@@ -98,11 +80,11 @@ export function ProviderFormModal({ open, provider, onClose }: ProviderFormModal
     setHeadersJson(provider?.headers ? JSON.stringify(provider.headers, null, 2) : '');
     setEnabled(provider?.enabled ?? true);
     setFreeOnly(Boolean(provider?.freeOnly));
-    setVisionModel(provider?.defaultVisionModel ?? preset?.defaultVisionModel ?? '');
-    setTextModel(provider?.defaultTextModel ?? preset?.defaultTextModel ?? '');
+    setVisionModel(provider?.defaultVisionModel ?? '');
+    setTextModel(provider?.defaultTextModel ?? '');
     setError(null);
     setDiscoveredModels(provider ? (modelsByProvider[provider.id] ?? []) : []);
-  }, [open, provider, preset, modelsByProvider]);
+  }, [open, provider, modelsByProvider]);
 
   async function handleSave() {
     const trimmedName = name.trim();
@@ -307,29 +289,13 @@ export function ProviderFormModal({ open, provider, onClose }: ProviderFormModal
             </Button>
           </div>
 
-          {suggestedVisionModels.length > 0 ? (
-            <div className="cf-chip-row">
-              {suggestedVisionModels.map((modelId) => (
-                <button
-                  key={modelId}
-                  type="button"
-                  aria-pressed={visionModel === modelId}
-                  className={`cf-model-chip${visionModel === modelId ? ' cf-model-chip--active' : ''}`}
-                  onClick={() => setVisionModel(modelId)}
-                >
-                  {modelId}
-                </button>
-              ))}
-            </div>
-          ) : null}
-
           <input
             id="cf-prov-vision"
             list={`${modelOptionsId}-vision`}
             className="cf-input cf-input--mono"
             value={visionModel}
             onChange={(e) => setVisionModel(e.target.value)}
-            placeholder={preset?.defaultVisionModel ?? 'gpt-5.4-mini'}
+            placeholder={locale === 'ru' ? 'ID модели (или загрузите с API)' : 'Model ID (or fetch from API)'}
           />
           <datalist id={`${modelOptionsId}-vision`}>
             {(visionModels.length ? visionModels : discoveredModels).map((m) => (
@@ -345,29 +311,13 @@ export function ProviderFormModal({ open, provider, onClose }: ProviderFormModal
             {t(locale, 'ai.modelText')}
           </label>
 
-          {suggestedTextModels.length > 0 ? (
-            <div className="cf-chip-row">
-              {suggestedTextModels.map((modelId) => (
-                <button
-                  key={modelId}
-                  type="button"
-                  aria-pressed={textModel === modelId}
-                  className={`cf-model-chip${textModel === modelId ? ' cf-model-chip--active' : ''}`}
-                  onClick={() => setTextModel(modelId)}
-                >
-                  {modelId}
-                </button>
-              ))}
-            </div>
-          ) : null}
-
           <input
             id="cf-prov-text"
             list={`${modelOptionsId}-text`}
             className="cf-input cf-input--mono"
             value={textModel}
             onChange={(e) => setTextModel(e.target.value)}
-            placeholder={preset?.defaultTextModel ?? 'deepseek-chat'}
+            placeholder={locale === 'ru' ? 'ID модели (опционально)' : 'Model ID (optional)'}
           />
           <datalist id={`${modelOptionsId}-text`}>
             {discoveredModels.map((m) => (

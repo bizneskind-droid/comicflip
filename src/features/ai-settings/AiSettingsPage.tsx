@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Plus, RefreshCw, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
-import { PROVIDER_PRESETS } from '../../ai';
 import type { ProviderConfig, TranslationPipelineConfig } from '../../core/types';
 import { Button } from '../../design';
 import { t } from '../../i18n';
@@ -31,8 +30,6 @@ const PIPELINE_MODES: Array<{
   { id: '2-step-ocr-translate', ru: '2 шага', en: '2 steps' },
 ];
 
-const PRESET_BY_ID = new Map(PROVIDER_PRESETS.map((p) => [p.id, p]));
-
 export function AiSettingsPage() {
   const locale = useSettingsStore((s) => s.locale);
   const providers = useAiStore((s) => s.providers);
@@ -60,31 +57,16 @@ export function AiSettingsPage() {
 
   const activeProvider =
     providers.find((p) => p.id === pipeline.visionProviderId) ?? providers[0];
-  const activePreset = activeProvider ? PRESET_BY_ID.get(activeProvider.id) : undefined;
   const activeConfigured = activeProvider ? Boolean(configuredIds[activeProvider.id]) : false;
   const activeTesting = activeProvider ? Boolean(testingByProvider[activeProvider.id]) : false;
   const activeTestStatus = activeProvider ? testStatusByProvider[activeProvider.id] : undefined;
   const activeFetchedModels = activeProvider ? (modelsByProvider[activeProvider.id] ?? []) : [];
 
-  const suggestedVisionModels: string[] = Array.from(
-    new Set([
-      ...(activePreset?.suggestedVisionModels ?? []),
-      ...(activeProvider?.defaultVisionModel ? [activeProvider.defaultVisionModel] : []),
-    ]),
-  );
-
   const textProviderId = pipeline.textProviderId || '';
   const textProvider = textProviderId
     ? providers.find((p) => p.id === textProviderId)
     : activeProvider;
-  const textPreset = textProvider ? PRESET_BY_ID.get(textProvider.id) : undefined;
   const textFetchedModels = textProvider ? (modelsByProvider[textProvider.id] ?? []) : [];
-  const suggestedTextModels: string[] = Array.from(
-    new Set([
-      ...(textPreset?.suggestedTextModels ?? []),
-      ...(textProvider?.defaultTextModel ? [textProvider.defaultTextModel] : []),
-    ]),
-  );
 
   const primaryProviders = providers.filter((p) => {
     if (p.id === 'chatgpt-oauth') return oauth.available;
@@ -106,11 +88,9 @@ export function AiSettingsPage() {
   }
 
   function selectProvider(provider: ProviderConfig) {
-    const preset = PRESET_BY_ID.get(provider.id);
     updatePipeline({
       visionProviderId: provider.id,
-      visionModelId:
-        provider.defaultVisionModel ?? preset?.defaultVisionModel ?? pipeline.visionModelId,
+      visionModelId: provider.defaultVisionModel ?? '',
     });
   }
 
@@ -302,22 +282,6 @@ export function AiSettingsPage() {
               {locale === 'ru' ? 'Модель' : 'Model'}
             </span>
 
-            {suggestedVisionModels.length > 0 ? (
-              <div className="cf-chip-row" role="group" aria-label={locale === 'ru' ? 'Рекомендуемые модели' : 'Suggested models'}>
-                {suggestedVisionModels.map((modelId) => (
-                  <button
-                    key={modelId}
-                    type="button"
-                    aria-pressed={pipeline.visionModelId === modelId}
-                    className={`cf-model-chip${pipeline.visionModelId === modelId ? ' cf-model-chip--active' : ''}`}
-                    onClick={() => updatePipeline({ visionModelId: modelId })}
-                  >
-                    {modelId}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-
             <div className="cf-model-controls">
               {activeFetchedModels.length > 0 ? (
                 <select
@@ -351,7 +315,11 @@ export function AiSettingsPage() {
                 aria-label={locale === 'ru' ? 'Своя модель' : 'Custom model ID'}
                 value={pipeline.visionModelId}
                 onChange={(e) => updatePipeline({ visionModelId: e.target.value })}
-                placeholder={activePreset?.defaultVisionModel ?? 'model-id'}
+                placeholder={
+                  locale === 'ru'
+                    ? 'Введите ID модели или нажмите «Тест»'
+                    : 'Enter model ID or click Test to fetch'
+                }
               />
             </div>
           </div>
@@ -469,7 +437,7 @@ export function AiSettingsPage() {
                 className="cf-input cf-input--mono"
                 value={pipeline.textModelId ?? ''}
                 onChange={(e) => updatePipeline({ textModelId: e.target.value })}
-                placeholder={textProvider?.defaultTextModel ?? 'deepseek-chat'}
+                placeholder={locale === 'ru' ? 'ID модели (опционально)' : 'Model ID (optional)'}
               />
               <datalist id="cf-pipe-text-list">
                 {textFetchedModels.map((m) => (
@@ -478,22 +446,6 @@ export function AiSettingsPage() {
               </datalist>
             </div>
           </div>
-
-          {suggestedTextModels.length > 0 ? (
-            <div className="cf-chip-row" role="group" aria-label={locale === 'ru' ? 'Текстовые модели' : 'Suggested text models'}>
-              {suggestedTextModels.map((modelId) => (
-                <button
-                  key={modelId}
-                  type="button"
-                  aria-pressed={(pipeline.textModelId ?? '') === modelId}
-                  className={`cf-model-chip${(pipeline.textModelId ?? '') === modelId ? ' cf-model-chip--active' : ''}`}
-                  onClick={() => updatePipeline({ textModelId: modelId })}
-                >
-                  {modelId}
-                </button>
-              ))}
-            </div>
-          ) : null}
 
           <div className="cf-field">
             <span className="cf-field__label">{t(locale, 'ai.concurrency')}</span>

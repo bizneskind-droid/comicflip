@@ -86,10 +86,47 @@ function defaultProviders(): ProviderConfig[] {
     name: preset.name,
     enabled: true,
     baseUrl: preset.baseUrl,
-    defaultVisionModel: preset.defaultVisionModel,
-    defaultTextModel: preset.defaultTextModel,
     ...(preset.freeOnly !== undefined ? { freeOnly: preset.freeOnly } : {}),
   }));
+}
+
+const LEGACY_HARDCODED_MODELS = new Set([
+  'gpt-4.1-mini',
+  'gpt-4.1-nano',
+  'gpt-5.4-mini',
+  'gpt-5-nano',
+  'claude-3-5-sonnet-20241022',
+  'claude-3-5-haiku-20241022',
+  'claude-sonnet-4-6',
+  'claude-haiku-4-5-20251001',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'openrouter/free',
+  'google/gemini-2.5-flash',
+  'deepseek-chat',
+  'meta-llama/llama-4-scout-17b-16e-instruct',
+  'llama-3.3-70b-versatile',
+  'grok-2-vision-1212',
+  'grok-3-mini',
+  'grok-4',
+  'grok-4-fast',
+  'pixtral-12b-2409',
+  'mistral-medium-latest',
+  'mistral-small-latest',
+  'meta-llama/Llama-Vision-Free',
+  'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+  'accounts/fireworks/models/llama-v3p2-11b-vision-instruct',
+  'accounts/fireworks/models/llama-v3p3-70b-instruct',
+  'llama3.2-vision',
+  'qwen2.5:7b',
+  'qwen2.5vl:7b',
+  'qwen3:8b',
+]);
+
+function stripLegacyModel(id: string | undefined): string | undefined {
+  return id && !LEGACY_HARDCODED_MODELS.has(id) ? id : undefined;
 }
 
 function mergeWithPresets(saved: ProviderConfig[] | undefined): ProviderConfig[] {
@@ -111,7 +148,7 @@ function mergeWithPresets(saved: ProviderConfig[] | undefined): ProviderConfig[]
 const DEFAULT_PIPELINE: TranslationPipelineConfig = {
   mode: 'auto',
   visionProviderId: 'gemini',
-  visionModelId: 'gemini-2.5-flash',
+  visionModelId: '',
   textProviderId: '',
   textModelId: '',
   maxConcurrency: 2,
@@ -234,7 +271,7 @@ export const useAiStore = create<AiStore>()(
           const nextPipeline = { ...state.pipeline };
           if (nextPipeline.visionProviderId === providerId) {
             nextPipeline.visionProviderId = 'gemini';
-            nextPipeline.visionModelId = 'gemini-2.5-flash';
+            nextPipeline.visionModelId = '';
           }
           if (nextPipeline.textProviderId === providerId) {
             nextPipeline.textProviderId = '';
@@ -339,8 +376,16 @@ export const useAiStore = create<AiStore>()(
         try {
           const adapter = createAdapterForConfig(config, httpTransport ?? defaultHttpTransport());
           const models = await adapter.listModels();
+          const firstPreferred =
+            models.find((m) => m.supportsVision)?.id ?? models[0]?.id ?? '';
           set((state) => ({
             modelsByProvider: { ...state.modelsByProvider, [providerId]: models },
+            pipeline:
+              state.pipeline.visionProviderId === providerId &&
+              !state.pipeline.visionModelId &&
+              firstPreferred
+                ? { ...state.pipeline, visionModelId: firstPreferred }
+                : state.pipeline,
             testingByProvider: { ...state.testingByProvider, [providerId]: false },
             testStatusByProvider: {
               ...state.testStatusByProvider,
@@ -461,11 +506,35 @@ export const useAiStore = create<AiStore>()(
     }),
     {
       name: AI_STORAGE_KEY,
+      version: 2,
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         providers: state.providers,
         pipeline: state.pipeline,
       }),
+      migrate: (persisted, version) => {
+        const data = persisted as Partial<Pick<AiState, 'providers' | 'pipeline'>> | undefined;
+        if (!data || version >= 2) return data ?? {};
+        return {
+          ...data,
+          providers: data.providers?.map((p) =>
+            PRESET_IDS.has(p.id)
+              ? {
+                  ...p,
+                  defaultVisionModel: stripLegacyModel(p.defaultVisionModel),
+                  defaultTextModel: stripLegacyModel(p.defaultTextModel),
+                }
+              : p,
+          ),
+          pipeline: data.pipeline
+            ? {
+                ...data.pipeline,
+                visionModelId: stripLegacyModel(data.pipeline.visionModelId) ?? '',
+                textModelId: stripLegacyModel(data.pipeline.textModelId) ?? '',
+              }
+            : undefined,
+        };
+      },
       merge: (persisted, current) => {
         const data = persisted as Partial<Pick<AiState, 'providers' | 'pipeline'>> | undefined;
         return {
