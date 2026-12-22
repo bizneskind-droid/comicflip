@@ -1,5 +1,16 @@
 /* ComicFlip v2 — Base Reset, Editorial Primitives & Shell Styles */
 
+html,
+body,
+*,
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
 *,
 *::before,
 *::after {

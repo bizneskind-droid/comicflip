@@ -2,6 +2,7 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type MouseEvent,
   type ReactNode,
@@ -124,12 +125,26 @@ export function CoverPlate({
   onMouseLeave,
   className,
 }: CoverPlateProps) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
+
   const pct = progress === undefined ? 0 : clamp01(progress) * 100;
   const classes = cx('cf-cover-plate', featured && 'cf-cover-plate--featured', className);
   const body = (
     <>
-      {src ? (
-        <img className="cf-cover-plate__img" src={src} alt={alt} loading="lazy" decoding="async" />
+      {src && !imgFailed ? (
+        <img
+          className="cf-cover-plate__img"
+          src={src}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+        />
       ) : (
         <span className="cf-cover-plate__fallback" aria-label={alt}>
           {fallbackTitle ?? alt}

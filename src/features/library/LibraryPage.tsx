@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, Heart, LayoutGrid, List, MoreVertical, Search } from 'lucide-react';
+import { BookOpen, Heart, Images, LayoutGrid, List, MoreVertical, Search } from 'lucide-react';
 import {
   READING_STATUSES,
   computeLibraryStats,
@@ -10,6 +10,7 @@ import {
 import type { BookRecord, LocaleId, ReadingStatus } from '../../core/types';
 import { formatStatus, t } from '../../i18n';
 import {
+  Button,
   CoverPlate,
   EmptyState,
   IndexRow,
@@ -20,9 +21,57 @@ import {
 } from '../../design';
 import { useLibraryStore } from '../../state/libraryStore';
 import { BookActionModal } from './BookActionModal';
+import { CoverCarouselModal } from './CoverCarouselModal';
 import { ImportDropzone } from './ImportDropzone';
 import type { LibrarySortKey, LibraryViewMode } from './ReadingDeskPage';
 import './library.css';
+
+type FormatFilter = 'all' | 'comic' | 'manga' | 'manhwa' | 'manhua';
+
+const FORMAT_FILTERS: readonly FormatFilter[] = ['all', 'comic', 'manga', 'manhwa', 'manhua'];
+
+function inferBookFormat(book: BookRecord): Exclude<FormatFilter, 'all'> {
+  const haystack = [book.metadata.genre, book.metadata.storyArc, book.metadata.publisher]
+    .filter(Boolean)
+    .join(' ')
+    .toLocaleLowerCase();
+
+  if (/\b(?:manhwa|манхва)\b/.test(haystack)) return 'manhwa';
+  if (/\b(?:manhua|маньхуа)\b/.test(haystack)) return 'manhua';
+  if (/\b(?:manga|манга)\b/.test(haystack)) return 'manga';
+  if (/\b(?:comic|комикс)\b/.test(haystack)) return 'comic';
+  if (book.metadata.manga || book.direction === 'rtl') return 'manga';
+  return 'comic';
+}
+
+function formatFilterLabel(kind: FormatFilter, locale: LocaleId): string {
+  if (locale === 'ru') {
+    switch (kind) {
+      case 'all':
+        return 'Все форматы';
+      case 'comic':
+        return 'Комикс';
+      case 'manga':
+        return 'Манга';
+      case 'manhwa':
+        return 'Манхва';
+      case 'manhua':
+        return 'Маньхуа';
+    }
+  }
+  switch (kind) {
+    case 'all':
+      return 'All formats';
+    case 'comic':
+      return 'Comic';
+    case 'manga':
+      return 'Manga';
+    case 'manhwa':
+      return 'Manhwa';
+    case 'manhua':
+      return 'Manhua';
+  }
+}
 
 export interface LibraryPageProps {
   locale?: LocaleId;
@@ -39,12 +88,14 @@ export function LibraryPage({ locale = 'ru' }: LibraryPageProps) {
   const loadLibrary = useLibraryStore((s) => s.loadLibrary);
 
   const [statusFilter, setStatusFilter] = useState<'all' | ReadingStatus>('all');
+  const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [viewMode, setViewMode] = useState<LibraryViewMode>('grid');
   const [sortBy, setSortBy] = useState<LibrarySortKey>('title');
   const [query, setQuery] = useState('');
   const [preview, setPreview] = useState<{ book: BookRecord; x: number; y: number } | null>(null);
   const [menuBookId, setMenuBookId] = useState<string | null>(null);
+  const [carouselOpen, setCarouselOpen] = useState(false);
 
   const menuBook = useMemo(
     () => (menuBookId ? books.find((b) => b.id === menuBookId) ?? null : null),
@@ -69,6 +120,7 @@ export function LibraryPage({ locale = 'ru' }: LibraryPageProps) {
     const needle = query.trim().toLocaleLowerCase();
     const filtered = books.filter((b) => {
       if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+      if (formatFilter !== 'all' && inferBookFormat(b) !== formatFilter) return false;
       if (favoritesOnly && !b.favorite) return false;
       if (!needle) return true;
       return (
@@ -88,14 +140,14 @@ export function LibraryPage({ locale = 'ru' }: LibraryPageProps) {
       default:
         return filtered.sort((a, b) => a.title.localeCompare(b.title, locale, { numeric: true }));
     }
-  }, [books, statusFilter, favoritesOnly, query, sortBy, locale]);
+  }, [books, statusFilter, formatFilter, favoritesOnly, query, sortBy, locale]);
 
   useEffect(() => {
     if (!listRef.current || filteredBooks.length === 0) return;
     const targets = listRef.current.querySelectorAll('.cf-plate-card, .cf-index-row');
     if (targets.length === 0) return;
     return animateStaggerPlates(targets, listRef.current);
-  }, [viewMode, statusFilter, favoritesOnly, sortBy, filteredBooks.length]);
+  }, [viewMode, statusFilter, formatFilter, favoritesOnly, sortBy, filteredBooks.length]);
 
   const handlePreviewStart = (book: BookRecord, event: MouseEvent<HTMLElement>) => {
     if (prefersReducedMotion()) return;
@@ -118,7 +170,20 @@ export function LibraryPage({ locale = 'ru' }: LibraryPageProps) {
             </p>
           ) : null}
         </div>
-        {books.length > 0 ? <ImportDropzone locale={locale} variant="button" /> : null}
+        {books.length > 0 ? (
+          <div className="cf-header-actions">
+            <Button
+              variant="secondary"
+              size="sm"
+              iconLeft={<Images size={15} aria-hidden="true" />}
+              aria-label={locale === 'ru' ? 'Обложки' : 'Covers'}
+              onClick={() => setCarouselOpen(true)}
+            >
+              {locale === 'ru' ? 'Обложки' : 'Covers'}
+            </Button>
+            <ImportDropzone locale={locale} variant="button" />
+          </div>
+        ) : null}
       </header>
 
       {books.length > 0 ? <ImportDropzone locale={locale} variant="status" /> : null}
@@ -182,6 +247,25 @@ export function LibraryPage({ locale = 'ru' }: LibraryPageProps) {
             />
             <span>{t(locale, 'library.favoritesOnly')}</span>
           </button>
+        </div>
+
+        <div className="cf-status-rail cf-format-rail" role="group" aria-label={locale === 'ru' ? 'Фильтр по формату' : 'Format filter'}>
+          {FORMAT_FILTERS.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              aria-pressed={formatFilter === kind}
+              className={[
+                'cf-status-pill',
+                formatFilter === kind && 'cf-status-pill--active',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              onClick={() => setFormatFilter(kind)}
+            >
+              <span>{formatFilterLabel(kind, locale)}</span>
+            </button>
+          ))}
         </div>
 
         <div className="cf-controls-row">
@@ -336,6 +420,17 @@ export function LibraryPage({ locale = 'ru' }: LibraryPageProps) {
           <img src={coverUrls[preview.book.coverKey]} alt="" />
         </div>
       ) : null}
+      <CoverCarouselModal
+        open={carouselOpen}
+        books={filteredBooks.length > 0 ? filteredBooks : books}
+        coverUrls={coverUrls}
+        locale={locale}
+        onClose={() => setCarouselOpen(false)}
+        onRead={(book) => {
+          setCarouselOpen(false);
+          navigate(`/read/${book.id}?page=${book.currentPage}`);
+        }}
+      />
       <BookActionModal
         book={menuBook}
         locale={locale}

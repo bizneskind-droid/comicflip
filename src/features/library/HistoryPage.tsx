@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Clock } from 'lucide-react';
+import { ArrowRight, Award, Check, Clock, Plus, Trash2 } from 'lucide-react';
 import {
   buildReadingCalendar,
+  computeAchievements,
   computeReadingBreakdown,
   computeReadingStreak,
+  type AchievementId,
   type HeatmapIntensity,
 } from '../../core/collector';
 import type { BookRecord, LocaleId, ReadingHistoryEntry } from '../../core/types';
@@ -12,6 +14,80 @@ import { t } from '../../i18n';
 import { Button, EmptyState, animateScreenEnter } from '../../design';
 import { useLibraryStore } from '../../state/libraryStore';
 import './library.css';
+
+const WISHLIST_STORAGE_KEY = 'cf2-wishlist-v1';
+
+interface WishlistItem {
+  id: string;
+  label: string;
+  obtained: boolean;
+  addedAt: number;
+}
+
+function loadWishlist(): WishlistItem[] {
+  try {
+    const raw = window.localStorage.getItem(WISHLIST_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is WishlistItem =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as WishlistItem).id === 'string' &&
+          typeof (item as WishlistItem).label === 'string',
+      )
+      .map((item) => ({
+        id: item.id,
+        label: item.label,
+        obtained: Boolean(item.obtained),
+        addedAt: Number.isFinite(item.addedAt) ? item.addedAt : Date.now(),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function saveWishlist(items: readonly WishlistItem[]): void {
+  try {
+    window.localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function getAchievementMeta(
+  id: AchievementId,
+  locale: LocaleId,
+): { title: string; desc: string } {
+  if (locale === 'ru') {
+    switch (id) {
+      case 'first_issue':
+        return { title: 'Первый выпуск', desc: 'Завершите 1 книгу' };
+      case 'pages_100':
+        return { title: '100 страниц', desc: 'Прочитайте 100 страниц' };
+      case 'streak_7':
+        return { title: 'Серия 7 дней', desc: 'Читайте 7 дней подряд' };
+      case 'series_completed':
+        return { title: 'Серия закрыта', desc: 'Завершите все выпуски серии' };
+      case 'collector_10':
+        return { title: 'Коллекционер', desc: '10+ книг в библиотеке' };
+    }
+  }
+  switch (id) {
+    case 'first_issue':
+      return { title: 'First Issue', desc: 'Complete 1 book' };
+    case 'pages_100':
+      return { title: '100 Pages', desc: 'Read 100 pages' };
+    case 'streak_7':
+      return { title: '7-Day Streak', desc: 'Read 7 days in a row' };
+    case 'series_completed':
+      return { title: 'Series Completed', desc: 'Finish every issue in a series' };
+    case 'collector_10':
+      return { title: '10 Books Collector', desc: 'Collect 10+ books' };
+  }
+}
 
 export interface HistoryPageProps {
   locale?: LocaleId;
@@ -160,6 +236,35 @@ export function HistoryPage({ locale = 'ru' }: HistoryPageProps) {
   const calendar = useMemo(() => buildReadingCalendar(history, 28), [history]);
   const streak = useMemo(() => computeReadingStreak(history), [history]);
   const breakdown = useMemo(() => computeReadingBreakdown(books), [books]);
+  const achievements = useMemo(() => computeAchievements(books, history), [books, history]);
+
+  const [wishlist, setWishlist] = useState<WishlistItem[]>(() => loadWishlist());
+  const [wishDraft, setWishDraft] = useState('');
+
+  useEffect(() => {
+    saveWishlist(wishlist);
+  }, [wishlist]);
+
+  const handleAddWish = (event: FormEvent) => {
+    event.preventDefault();
+    const label = wishDraft.trim();
+    if (!label) return;
+    setWishlist((prev) => [
+      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, label, obtained: false, addedAt: Date.now() },
+      ...prev,
+    ]);
+    setWishDraft('');
+  };
+
+  const handleToggleWish = (id: string) => {
+    setWishlist((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, obtained: !item.obtained } : item)),
+    );
+  };
+
+  const handleRemoveWish = (id: string) => {
+    setWishlist((prev) => prev.filter((item) => item.id !== id));
+  };
 
   const groups = useMemo(() => {
     const byDay = new Map<string, Array<{ entry: ReadingHistoryEntry; book: BookRecord }>>();
@@ -271,6 +376,128 @@ export function HistoryPage({ locale = 'ru' }: HistoryPageProps) {
             })}
           </div>
         </div>
+      </section>
+
+      <section
+        className="cf-collector-section"
+        aria-label={locale === 'ru' ? 'Достижения' : 'Achievements'}
+      >
+        <div className="cf-collector-head">
+          <h2 className="cf-collector-title">
+            <Award size={16} aria-hidden="true" />
+            <span>{locale === 'ru' ? 'Достижения' : 'Achievements'}</span>
+          </h2>
+          <span className="cf-collector-count">
+            {achievements.filter((a) => a.unlocked).length} / {achievements.length}
+          </span>
+        </div>
+        <div className="cf-achievements-grid">
+          {achievements.map((item) => {
+            const meta = getAchievementMeta(item.id, locale);
+            const pct = Math.min(100, Math.round((item.current / Math.max(1, item.target)) * 100));
+            return (
+              <div
+                key={item.id}
+                className={[
+                  'cf-achievement-card',
+                  item.unlocked && 'cf-achievement-card--unlocked',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <div className="cf-achievement-card__top">
+                  <span className="cf-achievement-card__title">{meta.title}</span>
+                  <span className="cf-achievement-card__progress-label">
+                    {item.current}/{item.target}
+                  </span>
+                </div>
+                <span className="cf-achievement-card__desc">{meta.desc}</span>
+                <div className="cf-achievement-card__bar" aria-hidden="true">
+                  <div className="cf-achievement-card__bar-fill" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section
+        className="cf-collector-section"
+        aria-label={locale === 'ru' ? 'Список желаний' : 'Wishlist'}
+      >
+        <div className="cf-collector-head">
+          <h2 className="cf-collector-title">
+            {locale === 'ru' ? 'Список желаний' : 'Wishlist'}
+          </h2>
+          <span className="cf-collector-count">{wishlist.length}</span>
+        </div>
+
+        <form className="cf-wishlist-form" onSubmit={handleAddWish}>
+          <input
+            type="text"
+            className="cf-search__input cf-wishlist-input"
+            value={wishDraft}
+            onChange={(e) => setWishDraft(e.target.value)}
+            placeholder={
+              locale === 'ru' ? 'Серия, том или выпуск (например, Saga #012)...' : 'Series, volume, or issue (e.g. Saga #012)...'
+            }
+            aria-label={locale === 'ru' ? 'Добавить в список желаний' : 'Add wishlist item'}
+          />
+          <Button type="submit" variant="secondary" iconLeft={<Plus size={15} aria-hidden="true" />}>
+            {locale === 'ru' ? 'Добавить' : 'Add'}
+          </Button>
+        </form>
+
+        {wishlist.length === 0 ? (
+          <p className="cf-wishlist-empty">
+            {locale === 'ru'
+              ? 'Пока пусто. Записывайте сюда выпуски, которые хотите найти.'
+              : 'Empty for now. Track issues or series you want to pick up.'}
+          </p>
+        ) : (
+          <ul className="cf-wishlist-list">
+            {wishlist.map((item) => (
+              <li
+                key={item.id}
+                className={[
+                  'cf-wishlist-item',
+                  item.obtained && 'cf-wishlist-item--obtained',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <button
+                  type="button"
+                  className="cf-wishlist-toggle"
+                  aria-pressed={item.obtained}
+                  aria-label={
+                    locale === 'ru'
+                      ? item.obtained
+                        ? `Снять отметку: ${item.label}`
+                        : `Отметить полученным: ${item.label}`
+                      : item.obtained
+                        ? `Unmark obtained: ${item.label}`
+                        : `Mark obtained: ${item.label}`
+                  }
+                  onClick={() => handleToggleWish(item.id)}
+                >
+                  <span className="cf-wishlist-check" aria-hidden="true">
+                    {item.obtained ? <Check size={13} /> : null}
+                  </span>
+                  <span className="cf-wishlist-label">{item.label}</span>
+                </button>
+                <button
+                  type="button"
+                  className="cf-bookmark-chip__remove"
+                  aria-label={locale === 'ru' ? `Удалить: ${item.label}` : `Remove: ${item.label}`}
+                  onClick={() => handleRemoveWish(item.id)}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {groups.length === 0 ? (

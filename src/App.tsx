@@ -38,6 +38,12 @@ import {
   readIntentFile,
 } from './platform/android-intents';
 import { comicFlipDb } from './platform/db';
+import {
+  deliverOnlineVisionResult,
+  saveOnlineBookmark,
+  saveOnlineRecent,
+  subscribeOnlineEvents,
+} from './platform/online-browser';
 import { blobStorage } from './platform/storage';
 import { useAiStore } from './state/aiStore';
 import { useLibraryStore } from './state/libraryStore';
@@ -112,6 +118,82 @@ function AppRoutes() {
     });
   }, [location.pathname, navigate]);
 
+  // Subscribe to native Android OnlineBrowser events (bookmarks, recent, Online Vision AI).
+  useEffect(() => {
+    let active = true;
+    let cleanup: (() => void) | undefined;
+
+    void subscribeOnlineEvents({
+      onBookmark: (ev) => {
+        saveOnlineBookmark(ev);
+      },
+      onRecent: (ev) => {
+        saveOnlineRecent(ev);
+      },
+      onVisionRequest: (ev) => {
+        void (async () => {
+          try {
+            const { pipeline } = buildRegistry();
+            if (ev.mode === 'translate') {
+              const res = await pipeline.translatePage({
+                image: ev.imageDataUrl,
+                boxes: [],
+                context: {
+                  series: ev.title || 'Online',
+                  title: ev.title || 'Online',
+                  page: 0,
+                  direction: 'rtl',
+                  targetLang: locale,
+                },
+              });
+              const lines = res.items
+                .map((item) => item.translation.trim())
+                .filter(Boolean);
+              const text =
+                lines.length > 0
+                  ? lines.join('\n\n')
+                  : locale === 'ru'
+                    ? 'Текст на экране не найден.'
+                    : 'No readable text found on screen.';
+              await deliverOnlineVisionResult(ev.requestId, text);
+            } else {
+              const prompt =
+                ev.mode === 'who'
+                  ? locale === 'ru'
+                    ? 'Кто изображён на этой странице? Ответь кратко и без лишних спойлеров.'
+                    : 'Who appears on this page? Answer briefly without major spoilers.'
+                  : locale === 'ru'
+                    ? 'Кратко объясни, что происходит на этой странице.'
+                    : 'Briefly explain what is happening on this page.';
+              const res = await pipeline.ask({
+                question: prompt,
+                image: ev.imageDataUrl,
+                context: { title: ev.title || 'Online', page: 0, targetLang: locale },
+              });
+              await deliverOnlineVisionResult(ev.requestId, res.answer);
+            }
+          } catch (err) {
+            const msg =
+              err instanceof Error
+                ? err.message
+                : locale === 'ru'
+                  ? 'Ошибка ИИ-запроса. Проверь настройки провайдера.'
+                  : 'AI request failed. Check provider settings.';
+            await deliverOnlineVisionResult(ev.requestId, undefined, msg);
+          }
+        })();
+      },
+    }).then((unsub) => {
+      if (active) cleanup = unsub;
+      else unsub();
+    });
+
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, [buildRegistry, locale]);
+
   // Dispose CV worker on unmount.
   useEffect(() => {
     return () => {
@@ -163,6 +245,30 @@ function AppRoutes() {
           glossary: glossary ?? undefined,
         },
       });
+    },
+    [buildRegistry, locale],
+  );
+
+  const handleAskAssistant = useCallback(
+    async (bookId: string, page: number, question: string): Promise<string> => {
+      const book = await comicFlipDb.getBook(bookId);
+      if (!book) throw new Error(locale === 'ru' ? 'Книга не найдена.' : 'Book not found.');
+      const pageBlob = await blobStorage.getPageBlob(bookId, page);
+      const image = pageBlob ? await blobToDataUrl(pageBlob) : undefined;
+      const { pipeline } = buildRegistry();
+      const res = await pipeline.ask({
+        question,
+        image,
+        context: {
+          series: book.series,
+          title: book.title,
+          issue: book.issue,
+          arc: book.metadata.storyArc,
+          page,
+          targetLang: locale,
+        },
+      });
+      return res.answer;
     },
     [buildRegistry, locale],
   );
@@ -231,6 +337,7 @@ function AppRoutes() {
             <ReaderPage
               locale={locale}
               onTranslatePage={handleTranslatePage}
+              onAskAssistant={handleAskAssistant}
               aiProviderLabel={activeProviderLabel}
               cvClient={cvClient}
             />

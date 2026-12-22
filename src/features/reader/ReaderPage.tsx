@@ -6,6 +6,8 @@ import { UpscaleService } from '../../engines/upscale';
 import { errorMessage, t } from '../../i18n';
 import { getSavedLocale, useReaderStore } from '../../state/readerStore';
 import { useSettingsStore } from '../../state/settingsStore';
+import { AiAssistantModal } from './AiAssistantModal';
+import { BubbleEditorBar } from './BubbleEditorBar';
 import { PageNavigatorModal } from './PageNavigatorModal';
 import { PaperCurlView } from './PaperCurlView';
 import { ReaderHud } from './ReaderHud';
@@ -21,6 +23,11 @@ export interface ReaderPageProps {
     bookId: string,
     page: number,
   ) => Promise<PageTranslationResult | null>;
+  onAskAssistant?: (
+    bookId: string,
+    page: number,
+    question: string,
+  ) => Promise<string>;
   aiProviderLabel?: string;
   upscaleService?: UpscaleService;
   cvClient?: CvWorkerClient;
@@ -31,6 +38,7 @@ export function ReaderPage({
   locale: localeProp,
   onBack,
   onTranslatePage,
+  onAskAssistant,
   aiProviderLabel,
   upscaleService: upscaleServiceProp,
   cvClient,
@@ -41,8 +49,11 @@ export function ReaderPage({
   const activeBookId = bookIdProp ?? params.bookId ?? '';
 
   const [navigatorOpen, setNavigatorOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [upscaleStatusByPage, setUpscaleStatusByPage] = useState<Record<number, UpscaleStatus>>({});
   const initializedDirectionForRef = useRef<string | null>(null);
+  const autoTranslatedPagesRef = useRef<Set<string>>(new Set());
+  const activeImageRef = useRef<HTMLImageElement | null>(null);
   const lastTapRef = useRef<{ time: number; x: number; y: number }>({
     time: 0,
     x: 0,
@@ -59,6 +70,14 @@ export function ReaderPage({
   const bookError = useReaderStore((s) => s.bookError);
   const currentPage = useReaderStore((s) => s.currentPage);
   const mode = useReaderStore((s) => s.mode);
+  const fitMode = useReaderStore((s) => s.fitMode);
+  const activePanelIndex = useReaderStore((s) => s.activePanelIndex);
+  const activeBubbleIndex = useReaderStore((s) => s.activeBubbleIndex);
+  const editingBubbles = useReaderStore((s) => s.editingBubbles);
+  const autoTranslate = useReaderStore((s) => s.autoTranslate);
+  const upscalePrefetch = useReaderStore((s) => s.upscalePrefetch);
+  const letteringStyle = useReaderStore((s) => s.letteringStyle);
+  const bubbleShape = useReaderStore((s) => s.bubbleShape);
   const direction = useReaderStore((s) => s.direction);
   const zoom = useReaderStore((s) => s.zoom);
   const hudVisible = useReaderStore((s) => s.hudVisible);
@@ -77,7 +96,19 @@ export function ReaderPage({
   const setPage = useReaderStore((s) => s.setPage);
   const nextPage = useReaderStore((s) => s.nextPage);
   const prevPage = useReaderStore((s) => s.prevPage);
+  const nextPanel = useReaderStore((s) => s.nextPanel);
+  const prevPanel = useReaderStore((s) => s.prevPanel);
+  const nextBubble = useReaderStore((s) => s.nextBubble);
+  const prevBubble = useReaderStore((s) => s.prevBubble);
+  const setActiveBubbleIndex = useReaderStore((s) => s.setActiveBubbleIndex);
   const setMode = useReaderStore((s) => s.setMode);
+  const toggleFitMode = useReaderStore((s) => s.toggleFitMode);
+  const toggleEditingBubbles = useReaderStore((s) => s.toggleEditingBubbles);
+  const addBubbleRegion = useReaderStore((s) => s.addBubbleRegion);
+  const deleteBubbleRegion = useReaderStore((s) => s.deleteBubbleRegion);
+  const moveBubbleOrder = useReaderStore((s) => s.moveBubbleOrder);
+  const resizeBubbleRegion = useReaderStore((s) => s.resizeBubbleRegion);
+  const resetAutoBubbles = useReaderStore((s) => s.resetAutoBubbles);
   const setDirection = useReaderStore((s) => s.setDirection);
   const toggleDirection = useReaderStore((s) => s.toggleDirection);
   const setZoom = useReaderStore((s) => s.setZoom);
@@ -99,6 +130,7 @@ export function ReaderPage({
   useEffect(() => {
     if (!activeBookId) return;
     initializedDirectionForRef.current = null;
+    autoTranslatedPagesRef.current.clear();
     setUpscaleStatusByPage({});
     const settings = useSettingsStore.getState();
     setMode(settings.defaultReaderMode);
@@ -163,6 +195,67 @@ export function ReaderPage({
     }
   }, [book, currentPage, locale, onTranslatePage, setTranslationError, setTranslationLoading, setTranslationResult]);
 
+  // Auto-translate newly visited page when enabled.
+  useEffect(() => {
+    if (!autoTranslate || !onTranslatePage || !book) return;
+    const key = `${book.id}:${currentPage}`;
+    if (autoTranslatedPagesRef.current.has(key)) return;
+    if (translationsByPage[currentPage] || translationLoading[currentPage] || translationErrors[currentPage]) {
+      return;
+    }
+    autoTranslatedPagesRef.current.add(key);
+    void handleTranslateCurrent();
+  }, [
+    autoTranslate,
+    book,
+    currentPage,
+    handleTranslateCurrent,
+    onTranslatePage,
+    translationErrors,
+    translationLoading,
+    translationsByPage,
+  ]);
+
+  // Background upscale prefetch for next page when enabled.
+  useEffect(() => {
+    if (!upscalePrefetch || upscaleQuality === 'off' || !book) return;
+    const nextIdx = currentPage + 1;
+    if (nextIdx >= book.pageCount) return;
+    const nextUrl = pageUrls[nextIdx];
+    if (!nextUrl) return;
+    const controller = new AbortController();
+    const img = new Image();
+    img.onload = () => {
+      if (controller.signal.aborted) return;
+      void upscaleService
+        .enhancePage({
+          bookId: book.id,
+          pageIndex: nextIdx,
+          image: img,
+          quality: upscaleQuality,
+          signal: controller.signal,
+        })
+        .catch(() => undefined);
+    };
+    img.src = nextUrl;
+    return () => {
+      controller.abort();
+      img.onload = null;
+    };
+  }, [book, currentPage, pageUrls, upscalePrefetch, upscaleQuality, upscaleService]);
+
+  const stepForward = useCallback((): void => {
+    if (mode === 'panel') nextPanel();
+    else if (mode === 'bubble') nextBubble();
+    else nextPage();
+  }, [mode, nextBubble, nextPage, nextPanel]);
+
+  const stepBackward = useCallback((): void => {
+    if (mode === 'panel') prevPanel();
+    else if (mode === 'bubble') prevBubble();
+    else prevPage();
+  }, [mode, prevBubble, prevPage, prevPanel]);
+
   // Keyboard shortcuts.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -176,27 +269,29 @@ export function ReaderPage({
       if (isEditable) return;
 
       if (e.key === 'Escape') {
-        if (navigatorOpen) {
+        if (assistantOpen) {
+          setAssistantOpen(false);
+        } else if (navigatorOpen) {
           setNavigatorOpen(false);
         } else {
           handleBack();
         }
         return;
       }
-      if (navigatorOpen) return;
+      if (navigatorOpen || assistantOpen) return;
 
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        if (direction === 'rtl') nextPage();
-        else prevPage();
+        if (direction === 'rtl') stepForward();
+        else stepBackward();
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        if (direction === 'rtl') prevPage();
-        else nextPage();
+        if (direction === 'rtl') stepBackward();
+        else stepForward();
       } else if (e.key === ' ') {
         e.preventDefault();
-        if (e.shiftKey) prevPage();
-        else nextPage();
+        if (e.shiftKey) stepBackward();
+        else stepForward();
       } else if (e.key === 'h' || e.key === 'H') {
         toggleHud();
       } else if (e.key === 't' || e.key === 'T') {
@@ -207,7 +302,16 @@ export function ReaderPage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [direction, navigatorOpen, handleBack, nextPage, prevPage, toggleAiOverlay, toggleHud]);
+  }, [
+    assistantOpen,
+    direction,
+    navigatorOpen,
+    handleBack,
+    stepBackward,
+    stepForward,
+    toggleAiOverlay,
+    toggleHud,
+  ]);
 
   const handleImageLoaded = useCallback(
     (page: number, img: HTMLImageElement): void => {
@@ -257,11 +361,11 @@ export function ReaderPage({
     if (zoom > 1) return;
 
     if (relX < 0.3) {
-      if (direction === 'rtl') nextPage();
-      else prevPage();
+      if (direction === 'rtl') stepForward();
+      else stepBackward();
     } else if (relX > 0.7) {
-      if (direction === 'rtl') prevPage();
-      else nextPage();
+      if (direction === 'rtl') stepBackward();
+      else stepForward();
     }
   };
 
@@ -294,6 +398,17 @@ export function ReaderPage({
   const currentTranslation = translationsByPage[currentPage];
   const currentTranslationLoading = Boolean(translationLoading[currentPage]);
   const currentTranslationError = translationErrors[currentPage];
+  const currentCv = cvByPage[currentPage];
+  const currentBubbles = currentCv?.bubbles ?? [];
+  const currentPanels = currentCv?.panels ?? [];
+  const activeFocusRect =
+    mode === 'panel'
+      ? currentPanels[activePanelIndex] ?? null
+      : mode === 'bubble'
+        ? currentBubbles[activeBubbleIndex] ?? null
+        : null;
+  const activeFocusKind =
+    mode === 'panel' ? 'panel' : mode === 'bubble' ? 'bubble' : null;
 
   return (
     <main className="cf-reader">
@@ -345,6 +460,13 @@ export function ReaderPage({
             spread={mode === 'spread'}
             direction={direction}
             zoom={zoom}
+            fitMode={fitMode}
+            focusRect={activeFocusRect}
+            focusKind={activeFocusKind}
+            editingBubbles={mode === 'bubble' && editingBubbles}
+            activeBubbleIndex={activeBubbleIndex}
+            letteringStyle={letteringStyle}
+            bubbleShape={bubbleShape}
             upscaleQuality={upscaleQuality}
             upscaleService={upscaleService}
             aiOverlayEnabled={aiOverlayEnabled}
@@ -355,6 +477,10 @@ export function ReaderPage({
             translationsByPage={translationsByPage}
             onZoomChange={setZoom}
             onImageLoaded={handleImageLoaded}
+            onActiveImageChange={(p, img) => {
+              if (p === currentPage) activeImageRef.current = img;
+            }}
+            onSelectBubbleIndex={setActiveBubbleIndex}
             onUpscaleStatusChange={handleUpscaleStatusChange}
             onUpdateTranslationItem={handleUpdateTranslationItem}
             onAddGlossaryTerm={handleAddGlossaryTerm}
@@ -362,10 +488,33 @@ export function ReaderPage({
         )}
       </div>
 
+      <BubbleEditorBar
+        visible={mode === 'bubble' && hudVisible}
+        activeIndex={activeBubbleIndex}
+        totalCount={currentBubbles.length}
+        editing={editingBubbles}
+        translationLoading={currentTranslationLoading}
+        locale={locale}
+        onPrev={prevBubble}
+        onNext={nextBubble}
+        onTranslate={onTranslatePage ? () => void handleTranslateCurrent() : undefined}
+        onShrink={() => resizeBubbleRegion(currentPage, activeBubbleIndex, 0.88)}
+        onGrow={() => resizeBubbleRegion(currentPage, activeBubbleIndex, 1.14)}
+        onToggleEdit={toggleEditingBubbles}
+        onAddRegion={() => addBubbleRegion(currentPage)}
+        onMoveEarlier={() => moveBubbleOrder(currentPage, activeBubbleIndex, -1)}
+        onMoveLater={() => moveBubbleOrder(currentPage, activeBubbleIndex, 1)}
+        onDelete={() => deleteBubbleRegion(currentPage, activeBubbleIndex)}
+        onResetAuto={() => {
+          void resetAutoBubbles(currentPage, activeImageRef.current, cvClient);
+        }}
+      />
+
       <ReaderHud
         book={book}
         currentPage={currentPage}
         mode={mode}
+        fitMode={fitMode}
         direction={direction}
         upscaleQuality={upscaleQuality}
         upscaleStatus={upscaleStatusByPage[currentPage]}
@@ -379,6 +528,8 @@ export function ReaderPage({
         locale={locale}
         onBack={handleBack}
         onModeChange={setMode}
+        onFitModeToggle={toggleFitMode}
+        onOpenAssistant={() => setAssistantOpen(true)}
         onDirectionToggle={toggleDirection}
         onUpscaleChange={setUpscaleQuality}
         onPageChange={setPage}
@@ -387,6 +538,16 @@ export function ReaderPage({
         onToggleAiOverlay={toggleAiOverlay}
         onTranslatePage={onTranslatePage ? () => void handleTranslateCurrent() : undefined}
         onPeekChange={setPeekingOriginal}
+      />
+
+      <AiAssistantModal
+        open={assistantOpen}
+        bookId={book.id}
+        bookTitle={book.title}
+        page={currentPage}
+        locale={locale}
+        onAskAssistant={onAskAssistant}
+        onClose={() => setAssistantOpen(false)}
       />
 
       <PageNavigatorModal

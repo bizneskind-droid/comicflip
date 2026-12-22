@@ -253,4 +253,81 @@ describe('MangaDex source', () => {
       code: 'HTTP_STATUS_ERROR',
     });
   });
+
+  it('prefers Russian altTitles and tag names when lang is ru', async () => {
+    const { http } = createMockHttp(() =>
+      jsonResponse({
+        result: 'ok',
+        total: 1,
+        offset: 0,
+        limit: 24,
+        data: [
+          {
+            id: 'manga-ru-1',
+            type: 'manga',
+            attributes: {
+              title: { en: 'Dungeon Meshi', 'ja-ro': 'Dungeon Meshi' },
+              altTitles: [
+                { ja: 'ダンジョン飯' },
+                { ru: 'Подземелье вкусностей' },
+              ],
+              description: { en: 'Fantasy cooking' },
+              status: 'completed',
+              year: 2014,
+              tags: [
+                {
+                  id: 't1',
+                  type: 'tag',
+                  attributes: { name: { en: 'Fantasy', ru: 'Фэнтези' } },
+                },
+                {
+                  id: 't2',
+                  type: 'tag',
+                  attributes: { name: { en: 'Cooking' } },
+                },
+              ],
+            },
+            relationships: [],
+          },
+        ],
+      }),
+    );
+
+    const source = createMangaDexSource(http);
+    const res = await source.search('', { lang: 'ru' });
+
+    expect(res.items[0]?.title).toBe('Подземелье вкусностей');
+    expect(res.items[0]?.altTitle).toBe('ダンジョン飯');
+    expect(res.items[0]?.tags).toEqual(['Фэнтези', 'Cooking']);
+  });
+
+  it('strips Markdown and BBCode markup from description', async () => {
+    const { http } = createMockHttp(() =>
+      jsonResponse({
+        result: 'ok',
+        data: {
+          id: 'manga-md',
+          type: 'manga',
+          attributes: {
+            title: { en: 'Marked Up' },
+            description: {
+              en: [
+                '> **Epic** *tale* with [Official Site](https://example.com) and `magic`.',
+                '---',
+                '[b]Volume 1[/b] [url=https://example.org]Read here[/url] [spoiler]secret[/spoiler]',
+              ].join('\n'),
+            },
+          },
+          relationships: [],
+        },
+      }),
+    );
+
+    const source = createMangaDexSource(http);
+    const manga = await source.getManga('manga-md');
+
+    expect(manga.description).toBe(
+      'Epic tale with Official Site and magic.\n\nVolume 1 Read here secret',
+    );
+  });
 });

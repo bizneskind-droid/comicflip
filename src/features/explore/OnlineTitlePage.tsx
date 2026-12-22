@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import JSZip from 'jszip';
 import { ArrowLeft, BookOpen, Check, Download, RefreshCw } from 'lucide-react';
 import { ComicFlipError } from '../../core/errors';
@@ -97,18 +97,43 @@ function describeError(err: unknown): { message: string; showProxyHint: boolean 
   };
 }
 
+function formatStatus(status: string | undefined): string | undefined {
+  switch (status) {
+    case 'ongoing':
+      return 'Онгоинг';
+    case 'completed':
+      return 'Завершено';
+    case 'hiatus':
+      return 'На паузе';
+    case 'cancelled':
+      return 'Отменено';
+    default:
+      return status;
+  }
+}
+
+function parseInitialLang(raw: string | null): OnlineMangaLanguage {
+  if (raw === 'ru' || raw === 'en' || raw === 'ja' || raw === 'all') {
+    return raw;
+  }
+  return 'all';
+}
+
 export function OnlineTitlePage() {
   const { sourceId = 'mangadex', mangaId = '' } = useParams<{
     sourceId: string;
     mangaId: string;
   }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const source = useMemo(() => getOnlineSource(sourceId, createConfiguredHttp()), [sourceId]);
 
   const [manga, setManga] = useState<OnlineMangaSummary | null>(null);
   const [chapters, setChapters] = useState<OnlineChapter[]>([]);
-  const [lang, setLang] = useState<OnlineMangaLanguage>('all');
+  const [lang, setLang] = useState<OnlineMangaLanguage>(() =>
+    parseInitialLang(searchParams.get('lang')),
+  );
   const [loadingManga, setLoadingManga] = useState(true);
   const [loadingChapters, setLoadingChapters] = useState(true);
   const [error, setError] = useState<{ message: string; showProxyHint: boolean } | null>(null);
@@ -249,7 +274,12 @@ export function OnlineTitlePage() {
     <section className="cf-online-title">
       {manga?.coverUrl ? (
         <div className="cf-online-title__backdrop" aria-hidden="true">
-          <img className="cf-online-title__backdrop-img" src={manga.coverUrl} alt="" />
+          <img
+            className="cf-online-title__backdrop-img"
+            src={manga.coverUrl}
+            alt=""
+            referrerPolicy="no-referrer"
+          />
           <div className="cf-online-title__backdrop-scrim" />
         </div>
       ) : null}
@@ -312,7 +342,7 @@ export function OnlineTitlePage() {
               <div className="cf-online-title__meta">
                 {manga.author ? <span>{manga.author}</span> : null}
                 {manga.year ? <span>{manga.year}</span> : null}
-                {manga.status ? <span>{manga.status}</span> : null}
+                {manga.status ? <span>{formatStatus(manga.status)}</span> : null}
               </div>
 
               {manga.tags.length > 0 ? (

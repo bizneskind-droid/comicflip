@@ -834,16 +834,23 @@
   }
 
   .cf-hud-segment {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: nowrap;
     width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .cf-hud-segment::-webkit-scrollbar {
+    display: none;
   }
 
   .cf-hud-segment-btn {
-    padding: 0 4px;
+    flex: 0 0 auto;
+    padding: 0 10px;
     font-size: 0.72rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .cf-hud-badge--idle {
@@ -851,12 +858,304 @@
   }
 }
 
+/* --- Fit Width & Panel/Bubble Focus --- */
+
+.cf-single-viewport--width {
+  align-items: flex-start;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.cf-single-transform--width {
+  width: 100%;
+  max-height: none;
+  align-items: flex-start;
+}
+
+.cf-single-transform--width .cf-page-frame {
+  width: 100%;
+  max-height: none;
+}
+
+.cf-single-transform--width .cf-page-img,
+.cf-single-transform--width .cf-page-upscale-canvas {
+  width: 100%;
+  height: auto;
+  max-height: none;
+}
+
+.cf-single-transform--focus {
+  transition: transform 0.28s var(--ease-settle);
+}
+
+.cf-focus-outline {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  transition: left 0.22s var(--ease-settle),
+    top 0.22s var(--ease-settle),
+    width 0.22s var(--ease-settle),
+    height 0.22s var(--ease-settle);
+}
+
+.cf-focus-outline--bubble {
+  border-radius: 10px;
+}
+
+.cf-focus-outline--panel {
+  border-radius: 2px;
+  border-style: solid;
+}
+
+.cf-region-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.cf-region-box {
+  position: absolute;
+  pointer-events: auto;
+  padding: 0;
+  border: 1.5px dashed rgba(242, 240, 232, 0.72);
+  border-radius: 6px;
+  background: rgba(10, 10, 12, 0.14);
+  cursor: pointer;
+}
+
+.cf-region-box--active {
+  border: 2px solid var(--accent);
+  background: rgba(230, 59, 46, 0.16);
+}
+
+.cf-region-num {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--f-mono);
+  font-size: 0.625rem;
+  line-height: 16px;
+  text-align: center;
+}
+
+.cf-region-box--active .cf-region-num {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* --- Bubble Editor Bar --- */
+
+.cf-bubble-bar {
+  position: fixed;
+  left: max(10px, var(--safe-left));
+  right: max(10px, var(--safe-right));
+  bottom: calc(96px + var(--safe-bottom));
+  z-index: var(--z-hud);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100vw - 20px);
+  margin: 0 auto;
+  padding: 8px 10px;
+  background: var(--hud-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+}
+
+.cf-bubble-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.cf-bubble-bar-row--edit {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.cf-bubble-bar-nav,
+.cf-bubble-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cf-bubble-counter {
+  font-family: var(--f-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  min-width: 44px;
+  text-align: center;
+}
+
+/* --- AI Assistant Modal --- */
+
+.cf-ai-modal {
+  width: min(520px, 100%);
+  max-height: min(80vh, 640px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  overflow: hidden;
+  box-shadow: var(--preview-shadow);
+}
+
+.cf-ai-modal-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cf-ai-modal-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.cf-ai-modal-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cf-ai-empty {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--f-sans);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.cf-ai-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cf-ai-msg {
+  padding: 10px 12px;
+  border-radius: var(--r-control);
+  font-family: var(--f-sans);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.cf-ai-msg--user {
+  align-self: flex-end;
+  max-width: 86%;
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+}
+
+.cf-ai-msg--assistant {
+  align-self: flex-start;
+  max-width: 94%;
+  background: var(--ground);
+  border: 1px solid var(--line);
+}
+
+.cf-ai-msg--error {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.cf-ai-msg--loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.cf-ai-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cf-ai-prompt-chip {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--f-sans);
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-settle),
+    border-color var(--dur-fast) var(--ease-settle);
+}
+
+.cf-ai-prompt-chip:hover:not(:disabled) {
+  background: var(--surface-elevated);
+  border-color: var(--accent);
+}
+
+.cf-ai-prompt-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cf-ai-modal-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.cf-ai-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--f-sans);
+  font-size: 0.875rem;
+}
+
+.cf-ai-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cf-reader-hud,
   .cf-hud-btn,
   .cf-hud-segment-btn,
   .cf-nav-thumb,
-  .cf-bubble-overlay {
+  .cf-bubble-overlay,
+  .cf-single-transform--focus,
+  .cf-focus-outline {
     transition: none;
   }
 }

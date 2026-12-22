@@ -10,6 +10,7 @@ import type {
 } from '../../core/types';
 import { isJapanese, sample, typography, type LetteringTypography } from '../../engines/cv';
 import { t } from '../../i18n';
+import type { BubbleShape, LetteringStyle } from '../../state/readerStore';
 
 export interface TranslationOverlayProps {
   page: number;
@@ -18,6 +19,8 @@ export interface TranslationOverlayProps {
   imageElement: HTMLImageElement | null;
   visible: boolean;
   locale: LocaleId;
+  letteringStyle?: LetteringStyle;
+  bubbleShape?: BubbleShape;
   onUpdateItem: (
     page: number,
     itemId: number,
@@ -39,19 +42,38 @@ interface RenderBubble {
 
 const LAYOUT_SPACE = 1000;
 
-function fontStack(font: LetteringTypography['font']): string {
+function fontStack(font: LetteringTypography['font'], letteringStyle: LetteringStyle): string {
+  if (letteringStyle === 'classic') return 'var(--f-sans, Arial, sans-serif)';
   if (font === 'condensed') return 'var(--f-display, "Oswald", Arial, sans-serif)';
   if (font === 'caption') return '"Lora", Georgia, serif';
   return '"Caveat", var(--f-sans, Arial, sans-serif)';
 }
 
-function estimateFontSizePx(text: string, widthPx: number, heightPx: number): string {
+function estimateFontSizePx(
+  text: string,
+  widthPx: number,
+  heightPx: number,
+  bubbleShape: BubbleShape,
+): string {
   const len = Math.max(1, text.trim().length);
   const ratio = Math.max(0.4, widthPx / Math.max(1, heightPx));
   // Keep sizing responsive inside CSS container using clamp relative to viewport/box height.
   const rough = Math.sqrt((widthPx * heightPx) / (len * 1.45));
-  const clamped = Math.max(8, Math.min(20, rough * (ratio > 1.8 ? 0.85 : 0.92)));
+  const minPx = bubbleShape === 'comfort' ? 11 : 8;
+  const maxPx = bubbleShape === 'comfort' ? 22 : 20;
+  const clamped = Math.max(minPx, Math.min(maxPx, rough * (ratio > 1.8 ? 0.85 : 0.92)));
   return `${clamped.toFixed(1)}px`;
+}
+
+function shapeRect(rect: NormRect, bubbleShape: BubbleShape): NormRect {
+  if (bubbleShape !== 'comfort') return rect;
+  const dw = rect.w * 0.14;
+  const dh = rect.h * 0.14;
+  const w = Math.min(0.98, rect.w + dw);
+  const h = Math.min(0.98, rect.h + dh);
+  const x = Math.max(0, Math.min(1 - w, rect.x - (w - rect.w) / 2));
+  const y = Math.max(0, Math.min(1 - h, rect.y - (h - rect.h) / 2));
+  return { x, y, w, h };
 }
 
 export function TranslationOverlay({
@@ -61,6 +83,8 @@ export function TranslationOverlay({
   imageElement,
   visible,
   locale,
+  letteringStyle = 'auto',
+  bubbleShape = 'original',
   onUpdateItem,
   onAddGlossaryTerm,
 }: TranslationOverlayProps) {
@@ -119,20 +143,33 @@ export function TranslationOverlay({
           ? sample(imageElement, p.source, p.lines, naturalW, naturalH)
           : null;
 
-      const typo = typography(item, p?.hint, sampled, 'auto');
+      const typo = typography(
+        item,
+        p?.hint,
+        sampled,
+        letteringStyle === 'hand' ? 'hand' : 'auto',
+      );
       return [
         {
           item,
           itemIndex,
-          rect,
+          rect: shapeRect(rect, bubbleShape),
           background: sampled?.background ?? 'rgba(245, 243, 236, 0.94)',
           color: sampled?.color ?? '#141416',
-          typo,
+          typo:
+            letteringStyle === 'classic'
+              ? {
+                  ...typo,
+                  weight: item.kind === 'caption' ? 500 : 600,
+                  lineHeight: 1.12,
+                  spacing: '0.01em',
+                }
+              : typo,
           manga: isJapanese(item),
         },
       ];
     });
-  }, [visible, translation, cvAnalysis, imageElement]);
+  }, [visible, translation, cvAnalysis, imageElement, letteringStyle, bubbleShape]);
 
   if (!visible || !translation || bubbles.length === 0) return null;
 
@@ -185,6 +222,12 @@ export function TranslationOverlay({
         {bubbles.map(({ item, itemIndex, rect, background, color, typo, manga }) => {
           const boxW = rect.w * (imageElement?.clientWidth || 480);
           const boxH = rect.h * (imageElement?.clientHeight || 700);
+          const borderRadius =
+            bubbleShape === 'adaptive'
+              ? '18% / 28%'
+              : bubbleShape === 'comfort'
+                ? '10px'
+                : '6px';
           const style: CSSProperties = {
             left: `${(rect.x * 100).toFixed(3)}%`,
             top: `${(rect.y * 100).toFixed(3)}%`,
@@ -192,12 +235,19 @@ export function TranslationOverlay({
             height: `${(rect.h * 100).toFixed(3)}%`,
             background,
             color,
-            fontFamily: fontStack(typo.font),
+            borderRadius,
+            padding:
+              bubbleShape === 'comfort'
+                ? '4px 7px'
+                : bubbleShape === 'adaptive'
+                  ? '3px 6px'
+                  : '2px 4px',
+            fontFamily: fontStack(typo.font, letteringStyle),
             fontWeight: typo.weight,
             textTransform: typo.transform,
             lineHeight: typo.lineHeight,
             letterSpacing: typo.spacing,
-            fontSize: estimateFontSizePx(item.translation, boxW, boxH),
+            fontSize: estimateFontSizePx(item.translation, boxW, boxH, bubbleShape),
           };
           return (
             <button

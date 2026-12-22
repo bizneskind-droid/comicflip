@@ -29,6 +29,20 @@ export interface ReadingBreakdown {
   ratedCount: number;
 }
 
+export type AchievementId =
+  | 'first_issue'
+  | 'pages_100'
+  | 'streak_7'
+  | 'series_completed'
+  | 'collector_10';
+
+export interface Achievement {
+  id: AchievementId;
+  current: number;
+  target: number;
+  unlocked: boolean;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function toLocalDayIndex(timestamp: number): number {
@@ -195,4 +209,66 @@ export function computeReadingBreakdown(books: readonly BookRecord[]): ReadingBr
   }
 
   return breakdown;
+}
+
+export function computeAchievements(
+  books: readonly BookRecord[],
+  history: readonly ReadingHistoryEntry[],
+  now = Date.now(),
+): Achievement[] {
+  const breakdown = computeReadingBreakdown(books);
+  const streak = computeReadingStreak(history, now);
+
+  const seriesTotals = new Map<string, { total: number; completed: number }>();
+  for (const book of books) {
+    const key = (book.seriesKey || book.series || book.id).trim().toLocaleLowerCase();
+    const bucket = seriesTotals.get(key);
+    const isCompleted = book.status === 'completed' ? 1 : 0;
+    if (bucket) {
+      bucket.total += 1;
+      bucket.completed += isCompleted;
+    } else {
+      seriesTotals.set(key, { total: 1, completed: isCompleted });
+    }
+  }
+
+  let completedSeriesCount = 0;
+  for (const bucket of seriesTotals.values()) {
+    if (bucket.total > 0 && bucket.completed === bucket.total) {
+      completedSeriesCount += 1;
+    }
+  }
+
+  return [
+    {
+      id: 'first_issue',
+      current: Math.min(breakdown.completed, 1),
+      target: 1,
+      unlocked: breakdown.completed >= 1,
+    },
+    {
+      id: 'pages_100',
+      current: Math.min(streak.totalPagesRead, 100),
+      target: 100,
+      unlocked: streak.totalPagesRead >= 100,
+    },
+    {
+      id: 'streak_7',
+      current: Math.min(streak.longestDays, 7),
+      target: 7,
+      unlocked: streak.longestDays >= 7,
+    },
+    {
+      id: 'series_completed',
+      current: Math.min(completedSeriesCount, 1),
+      target: 1,
+      unlocked: completedSeriesCount >= 1,
+    },
+    {
+      id: 'collector_10',
+      current: Math.min(books.length, 10),
+      target: 10,
+      unlocked: books.length >= 10,
+    },
+  ];
 }

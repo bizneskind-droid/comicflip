@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Heart, Sparkles, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Heart, Pencil, Sparkles, Star, Trash2 } from 'lucide-react';
 import {
   READING_STATUSES,
   computeProgress,
@@ -22,13 +22,18 @@ import { comicFlipDb } from '../../platform/db';
 import { useAiStore } from '../../state/aiStore';
 import { useLibraryStore } from '../../state/libraryStore';
 import { GlossaryEditor } from './GlossaryEditor';
+import { MetadataEditorModal } from './MetadataEditorModal';
 import './title.css';
 
 export interface TitleDetailPageProps {
   locale?: LocaleId;
 }
 
-function resolveSynopsisPrompt(book: BookRecord, locale: LocaleId): string {
+function resolveSynopsisPrompt(
+  book: BookRecord,
+  locale: LocaleId,
+  clarifyHint?: string,
+): string {
   const details = [
     `Title: ${book.title}`,
     book.series ? `Series: ${book.series}` : '',
@@ -38,6 +43,7 @@ function resolveSynopsisPrompt(book: BookRecord, locale: LocaleId): string {
     book.metadata.year ? `Year: ${book.metadata.year}` : '',
     book.metadata.genre ? `Genre: ${book.metadata.genre}` : '',
     book.metadata.summary ? `Existing summary: ${book.metadata.summary}` : '',
+    clarifyHint ? `Extra clarification: ${clarifyHint}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -70,6 +76,8 @@ export function TitleDetailPage({ locale = 'ru' }: TitleDetailPageProps) {
   const refreshConfiguredStatuses = useAiStore((s) => s.refreshConfiguredStatuses);
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [clarifyHint, setClarifyHint] = useState('');
   const [generatingSynopsis, setGeneratingSynopsis] = useState(false);
   const [synopsisError, setSynopsisError] = useState<string | null>(null);
 
@@ -197,7 +205,7 @@ export function TitleDetailPage({ locale = 'ru' }: TitleDetailPageProps) {
       }
 
       const result = await provider.ask({
-        question: resolveSynopsisPrompt(book, locale),
+        question: resolveSynopsisPrompt(book, locale, clarifyHint),
         context: {
           title: book.title,
           series: book.series,
@@ -253,14 +261,24 @@ export function TitleDetailPage({ locale = 'ru' }: TitleDetailPageProps) {
           >
             {t(locale, 'common.back')}
           </Button>
-          <Button
-            variant="danger"
-            size="sm"
-            iconLeft={<Trash2 size={14} aria-hidden="true" />}
-            onClick={() => setDeleteModalOpen(true)}
-          >
-            {t(locale, 'common.delete')}
-          </Button>
+          <div className="cf-title-back__actions">
+            <Button
+              variant="secondary"
+              size="sm"
+              iconLeft={<Pencil size={14} aria-hidden="true" />}
+              onClick={() => setEditModalOpen(true)}
+            >
+              {locale === 'ru' ? 'Изменить' : 'Edit'}
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              iconLeft={<Trash2 size={14} aria-hidden="true" />}
+              onClick={() => setDeleteModalOpen(true)}
+            >
+              {t(locale, 'common.delete')}
+            </Button>
+          </div>
         </div>
 
         <section className="cf-title-hero">
@@ -452,6 +470,15 @@ export function TitleDetailPage({ locale = 'ru' }: TitleDetailPageProps) {
           <GlossaryEditor seriesKey={book.seriesKey} locale={locale} />
         </section>
       </div>
+
+      <MetadataEditorModal
+        open={editModalOpen}
+        book={book}
+        locale={locale}
+        clarifyHint={clarifyHint}
+        onClarifyHintChange={setClarifyHint}
+        onClose={() => setEditModalOpen(false)}
+      />
 
       <Modal
         open={deleteModalOpen}

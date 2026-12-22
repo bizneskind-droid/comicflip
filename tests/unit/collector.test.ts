@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildReadingCalendar,
+  computeAchievements,
   computeReadingBreakdown,
   computeReadingStreak,
 } from '../../src/core/collector';
@@ -159,5 +160,73 @@ describe('collector reading breakdown', () => {
     expect(breakdown.averageRating).toBeNull();
     expect(breakdown.ratedCount).toBe(0);
     expect(breakdown.completedPages).toBe(0);
+  });
+});
+
+describe('collector achievements', () => {
+  it('returns all achievements locked with zero progress for empty library and history', () => {
+    const achievements = computeAchievements([], [], localTs(2026, 6, 28));
+    expect(achievements).toEqual([
+      { id: 'first_issue', current: 0, target: 1, unlocked: false },
+      { id: 'pages_100', current: 0, target: 100, unlocked: false },
+      { id: 'streak_7', current: 0, target: 7, unlocked: false },
+      { id: 'series_completed', current: 0, target: 1, unlocked: false },
+      { id: 'collector_10', current: 0, target: 10, unlocked: false },
+    ]);
+  });
+
+  it('unlocks achievements accurately and caps current at target', () => {
+    const now = localTs(2026, 6, 28, 12);
+    const books: BookRecord[] = [
+      ...Array.from({ length: 10 }, (_, idx) =>
+        makeBook({
+          id: `saga-${idx + 1}`,
+          series: 'Saga',
+          seriesKey: 'saga',
+          issue: String(idx + 1).padStart(3, '0'),
+          status: idx === 0 ? 'completed' : 'reading',
+        }),
+      ),
+      makeBook({
+        id: 'standalone-1',
+        series: 'One Shot',
+        seriesKey: 'one-shot',
+        status: 'completed',
+      }),
+    ];
+
+    const history: ReadingHistoryEntry[] = [
+      ...Array.from({ length: 7 }, (_, dayOffset) => ({
+        bookId: 'saga-1',
+        page: dayOffset,
+        timestamp: localTs(2026, 6, 22 + dayOffset),
+        durationSec: 60,
+      })),
+      ...Array.from({ length: 98 }, (_, i) => ({
+        bookId: 'saga-1',
+        page: i % 24,
+        timestamp: localTs(2026, 6, 28),
+        durationSec: 10,
+      })),
+    ];
+
+    const achievements = computeAchievements(books, history, now);
+    expect(achievements).toEqual([
+      { id: 'first_issue', current: 1, target: 1, unlocked: true },
+      { id: 'pages_100', current: 100, target: 100, unlocked: true },
+      { id: 'streak_7', current: 7, target: 7, unlocked: true },
+      { id: 'series_completed', current: 1, target: 1, unlocked: true },
+      { id: 'collector_10', current: 10, target: 10, unlocked: true },
+    ]);
+  });
+
+  it('keeps series_completed locked when a series still has unfinished issues', () => {
+    const books: BookRecord[] = [
+      makeBook({ id: 'b1', seriesKey: 'saga', status: 'completed' }),
+      makeBook({ id: 'b2', seriesKey: 'saga', status: 'reading' }),
+    ];
+    const achievements = computeAchievements(books, [], localTs(2026, 6, 28));
+    const seriesAch = achievements.find((a) => a.id === 'series_completed');
+    expect(seriesAch).toEqual({ id: 'series_completed', current: 0, target: 1, unlocked: false });
   });
 });

@@ -3,7 +3,7 @@
 
 export type ArchiveFormat = 'zip' | 'rar' | 'pdf';
 export type ReadingDirection = 'ltr' | 'rtl';
-export type ReaderMode = 'single' | 'spread' | 'webtoon' | 'curl';
+export type ReaderMode = 'single' | 'spread' | 'webtoon' | 'curl' | 'panel' | 'bubble';
 export type ReadingStatus = 'reading' | 'planned' | 'completed' | 'on_hold' | 'dropped';
 export type ThemeId = 'obsidian-archive' | 'archival-paper';
 export type LocaleId = 'ru' | 'en';

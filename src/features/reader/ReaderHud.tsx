@@ -5,6 +5,7 @@ import {
   Grid,
   Languages,
   Loader2,
+  MoveHorizontal,
   Sparkles,
 } from 'lucide-react';
 import type {
@@ -15,12 +16,14 @@ import type {
   UpscaleQuality,
 } from '../../core/types';
 import { t } from '../../i18n';
+import type { FitMode } from '../../state/readerStore';
 import type { UpscaleStatus } from './SinglePageView';
 
 export interface ReaderHudProps {
   book: BookRecord;
   currentPage: number;
   mode: ReaderMode;
+  fitMode?: FitMode;
   direction: ReadingDirection;
   upscaleQuality: UpscaleQuality;
   upscaleStatus?: UpscaleStatus;
@@ -34,6 +37,8 @@ export interface ReaderHudProps {
   locale: LocaleId;
   onBack: () => void;
   onModeChange: (mode: ReaderMode) => void;
+  onFitModeToggle?: () => void;
+  onOpenAssistant?: () => void;
   onDirectionToggle: () => void;
   onUpscaleChange: (quality: UpscaleQuality) => void;
   onPageChange: (page: number) => void;
@@ -44,11 +49,13 @@ export interface ReaderHudProps {
   onPeekChange: (peeking: boolean) => void;
 }
 
-const MODES: ReadonlyArray<{ id: ReaderMode; labelKey: 'reader.modeSingle' | 'reader.modeSpread' | 'reader.modeWebtoon' | 'reader.modeCurl' }> = [
-  { id: 'single', labelKey: 'reader.modeSingle' },
-  { id: 'spread', labelKey: 'reader.modeSpread' },
-  { id: 'webtoon', labelKey: 'reader.modeWebtoon' },
-  { id: 'curl', labelKey: 'reader.modeCurl' },
+const MODES: ReadonlyArray<{ id: ReaderMode; ru: string; en: string }> = [
+  { id: 'single', ru: 'Страница', en: 'Page' },
+  { id: 'spread', ru: 'Разворот', en: 'Spread' },
+  { id: 'panel', ru: 'Панели', en: 'Panels' },
+  { id: 'bubble', ru: 'Баблы', en: 'Bubbles' },
+  { id: 'webtoon', ru: 'Лента', en: 'Webtoon' },
+  { id: 'curl', ru: 'Curl', en: 'Curl' },
 ];
 
 const UPSCALE_OPTIONS: ReadonlyArray<{ id: UpscaleQuality; labelKey: 'upscale.off' | 'upscale.quick' | 'upscale.hd' | 'upscale.neural' }> = [
@@ -93,6 +100,7 @@ export function ReaderHud({
   book,
   currentPage,
   mode,
+  fitMode = 'contain',
   direction,
   upscaleQuality,
   upscaleStatus,
@@ -106,6 +114,8 @@ export function ReaderHud({
   locale,
   onBack,
   onModeChange,
+  onFitModeToggle,
+  onOpenAssistant,
   onDirectionToggle,
   onUpscaleChange,
   onPageChange,
@@ -159,12 +169,37 @@ export function ReaderHud({
               aria-pressed={mode === m.id}
               onClick={() => onModeChange(m.id)}
             >
-              {t(locale, m.labelKey)}
+              {locale === 'ru' ? m.ru : m.en}
             </button>
           ))}
         </div>
 
         <div className="cf-hud-group">
+          {onFitModeToggle && (
+            <button
+              type="button"
+              className={`cf-hud-btn cf-hud-btn--icon${fitMode === 'width' ? ' cf-hud-btn--active' : ''}`}
+              aria-pressed={fitMode === 'width'}
+              aria-label={locale === 'ru' ? 'По ширине / вписать' : 'Fit width / contain'}
+              title={fitMode === 'width' ? (locale === 'ru' ? 'По ширине' : 'Fit width') : (locale === 'ru' ? 'Вписать' : 'Contain')}
+              onClick={onFitModeToggle}
+            >
+              <MoveHorizontal size={16} />
+            </button>
+          )}
+
+          {onOpenAssistant && (
+            <button
+              type="button"
+              className="cf-hud-btn"
+              aria-label={locale === 'ru' ? 'ИИ-ассистент страницы' : 'Page AI assistant'}
+              onClick={onOpenAssistant}
+            >
+              <Sparkles size={14} />
+              <span>{locale === 'ru' ? 'ИИ' : 'AI'}</span>
+            </button>
+          )}
+
           {onTranslatePage && (
             <button
               type="button"

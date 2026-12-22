@@ -104,6 +104,18 @@ function pickLocalized(
   return undefined;
 }
 
+function findAltTitleForLang(
+  altTitles: Array<Record<string, string>> | undefined,
+  lang: string,
+): string | undefined {
+  if (!Array.isArray(altTitles) || altTitles.length === 0) return undefined;
+  for (const entry of altTitles) {
+    const val = entry[lang]?.trim();
+    if (val) return val;
+  }
+  return undefined;
+}
+
 function extractAltTitle(
   altTitles: Array<Record<string, string>> | undefined,
   primaryTitle: string,
@@ -123,6 +135,36 @@ function extractAltTitle(
     }
   }
   return undefined;
+}
+
+export function stripMarkup(input: string): string {
+  return input
+    // BBCode links with label -> keep label
+    .replace(/\[url=[^\]]+\]([\s\S]*?)\[\/url\]/gi, '$1')
+    // Bare BBCode url tags -> remove tags
+    .replace(/\[\/?url\]/gi, '')
+    // Remaining common BBCode tags
+    .replace(/\[\/?(?:b|i|u|s|spoiler|quote|code|center|left|right|hr|list|\*|color=[^\]]*|size=[^\]]*|img)\]/gi, '')
+    // Markdown links [label](url) -> label
+    .replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:|\/)[^)]+\)/gi, '$1')
+    // Inline formatting: **bold**, __bold__, *italic*, _italic_, ~~strike~~, `code`
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/(^|\s)_([^_\n]+)_(?=\s|$|[.,!?;:])/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    // Remove horizontal rules and blockquote/heading prefixes per line
+    .split('\n')
+    .map((line) => {
+      const trimmed = line.trim();
+      if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) return '';
+      return line.replace(/^\s*(?:>\s*|#{1,6}\s+)/, '').trimEnd();
+    })
+    .join('\n')
+    // Collapse 3+ consecutive newlines
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function extractCoverUrl(
@@ -163,11 +205,22 @@ function mapMangaEntity(
     preferredLang !== 'all' ? [preferredLang, 'ru', 'en'] : ['ru', 'en'];
   const altLangs =
     preferredLang !== 'all' ? [preferredLang, 'ru', 'en', 'ja-ro'] : ['ru', 'ja-ro', 'en'];
+  const tagLangs = preferredLang === 'ru' ? ['ru', 'en'] : ['en', 'ru'];
 
-  const title = pickLocalized(attrs.title, titleLangs) ?? entity.id;
+  const directRuTitle =
+    preferredLang === 'ru' ? attrs.title?.ru?.trim() : undefined;
+  const altRuTitle =
+    preferredLang === 'ru' && !directRuTitle
+      ? findAltTitleForLang(attrs.altTitles, 'ru')
+      : undefined;
+
+  const title = directRuTitle || altRuTitle || pickLocalized(attrs.title, titleLangs) || entity.id;
+  const rawDescription = pickLocalized(attrs.description, descLangs);
+  const description = rawDescription ? stripMarkup(rawDescription) || undefined : undefined;
+
   const tags = Array.isArray(attrs.tags)
     ? attrs.tags
-        .map((t) => pickLocalized(t.attributes?.name, ['en', 'ru']))
+        .map((t) => pickLocalized(t.attributes?.name, tagLangs))
         .filter((name): name is string => Boolean(name))
     : [];
 
@@ -180,7 +233,7 @@ function mapMangaEntity(
     status: attrs.status,
     year: typeof attrs.year === 'number' ? attrs.year : undefined,
     tags,
-    description: pickLocalized(attrs.description, descLangs),
+    description,
     author: extractAuthor(entity.relationships),
   };
 }
