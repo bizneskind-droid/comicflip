@@ -19,7 +19,7 @@ export interface WebtoonViewProps {
   onEnsurePageUrl: (page: number) => void;
   onEvictDistant: (center: number, keepRadius?: number) => void;
   onImageLoaded: (page: number, img: HTMLImageElement) => void;
-  onUpdateTranslationItem: (page: number, itemId: number, translation: string) => void | Promise<void>;
+  onUpdateTranslationItem: (page: number, itemId: number, translation: string, itemIndex?: number) => void | Promise<void>;
   onAddGlossaryTerm: (source: string, target: string) => void | Promise<void>;
 }
 
@@ -34,7 +34,7 @@ interface WebtoonSlotProps {
   peekingOriginal: boolean;
   locale: LocaleId;
   onImageLoaded: (page: number, img: HTMLImageElement) => void;
-  onUpdateTranslationItem: (page: number, itemId: number, translation: string) => void | Promise<void>;
+  onUpdateTranslationItem: (page: number, itemId: number, translation: string, itemIndex?: number) => void | Promise<void>;
   onAddGlossaryTerm: (source: string, target: string) => void | Promise<void>;
   registerSlot: (page: number, el: HTMLDivElement | null) => void;
 }

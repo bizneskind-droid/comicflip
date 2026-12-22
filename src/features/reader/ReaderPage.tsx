@@ -107,13 +107,16 @@ export function ReaderPage({
 
   const handleTranslateCurrent = useCallback(async (): Promise<void> => {
     if (!book || !onTranslatePage) return;
+    const targetBookId = book.id;
     const targetPage = currentPage;
     setTranslationLoading(targetPage, true);
     try {
-      const result = await onTranslatePage(book.id, targetPage);
+      const result = await onTranslatePage(targetBookId, targetPage);
+      if (useReaderStore.getState().book?.id !== targetBookId) return;
       if (result) setTranslationResult(targetPage, result);
       else setTranslationError(targetPage, errorMessage(locale, 'AI_INVALID_RESPONSE'));
     } catch (err) {
+      if (useReaderStore.getState().book?.id !== targetBookId) return;
       const msg = err instanceof Error ? err.message : errorMessage(locale, 'AI_INVALID_RESPONSE');
       setTranslationError(targetPage, msg);
     }
@@ -176,8 +179,8 @@ export function ReaderPage({
   );
 
   const handleUpdateTranslationItem = useCallback(
-    (page: number, itemId: number, translation: string) =>
-      updateTranslationItem(page, itemId, { translation }),
+    (page: number, itemId: number, translation: string, itemIndex?: number) =>
+      updateTranslationItem(page, itemId, { translation }, itemIndex),
     [updateTranslationItem],
   );
 

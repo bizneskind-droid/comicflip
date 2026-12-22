@@ -39,6 +39,7 @@ import { comicFlipDb } from './platform/db';
 import { blobStorage } from './platform/storage';
 import { useAiStore } from './state/aiStore';
 import { useLibraryStore } from './state/libraryStore';
+import { cvCacheKey } from './state/readerStore';
 import { useSettingsStore } from './state/settingsStore';
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -134,7 +135,7 @@ function AppRoutes() {
       const image = await blobToDataUrl(pageBlob);
       const [glossary, cvCache] = await Promise.all([
         comicFlipDb.getGlossary(book.seriesKey),
-        comicFlipDb.getCvCache(`${bookId}:${page}`),
+        comicFlipDb.getCvCache(cvCacheKey(bookId, page)),
       ]);
 
       const boxes = (cvCache?.analysis.bubbles ?? []).map((b, idx) => ({

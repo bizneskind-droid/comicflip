@@ -18,12 +18,18 @@ export interface TranslationOverlayProps {
   imageElement: HTMLImageElement | null;
   visible: boolean;
   locale: LocaleId;
-  onUpdateItem: (page: number, itemId: number, translation: string) => void | Promise<void>;
+  onUpdateItem: (
+    page: number,
+    itemId: number,
+    translation: string,
+    itemIndex?: number,
+  ) => void | Promise<void>;
   onAddGlossaryTerm: (source: string, target: string) => void | Promise<void>;
 }
 
 interface RenderBubble {
   item: PageTranslationItem;
+  itemIndex: number;
   rect: NormRect;
   background: string;
   color: string;
@@ -60,6 +66,7 @@ export function TranslationOverlay({
 }: TranslationOverlayProps) {
   const [selected, setSelected] = useState<{
     item: PageTranslationItem;
+    itemIndex: number;
     anchorX: number;
     anchorY: number;
   } | null>(null);
@@ -68,10 +75,12 @@ export function TranslationOverlay({
 
   const bubbles = useMemo<RenderBubble[]>(() => {
     if (!visible || !translation || !translation.items.length) return [];
-    const items = translation.items.filter((item) => item.translation.trim().length > 0);
-    if (!items.length) return [];
+    const indexed = translation.items
+      .map((item, itemIndex) => ({ item, itemIndex }))
+      .filter(({ item }) => item.translation.trim().length > 0);
+    if (!indexed.length) return [];
 
-    const layoutItems: LayoutItem[] = items.map((item) => ({
+    const layoutItems: LayoutItem[] = indexed.map(({ item }) => ({
       ...item.box,
       id: item.id,
       kind: item.kind,
@@ -93,7 +102,7 @@ export function TranslationOverlay({
     const naturalH = imageElement?.naturalHeight || Math.round(LAYOUT_SPACE * 1.45);
     const placements = layout(layoutItems, hints, naturalW, naturalH);
 
-    return items.flatMap((item, index): RenderBubble[] => {
+    return indexed.flatMap(({ item, itemIndex }, index): RenderBubble[] => {
       const p = placements[index];
       const box = p?.rect ?? p?.source;
       const rect: NormRect = box
@@ -114,6 +123,7 @@ export function TranslationOverlay({
       return [
         {
           item,
+          itemIndex,
           rect,
           background: sampled?.background ?? 'rgba(245, 243, 236, 0.94)',
           color: sampled?.color ?? '#141416',
@@ -126,7 +136,11 @@ export function TranslationOverlay({
 
   if (!visible || !translation || bubbles.length === 0) return null;
 
-  const openPopover = (event: MouseEvent<HTMLButtonElement>, item: PageTranslationItem): void => {
+  const openPopover = (
+    event: MouseEvent<HTMLButtonElement>,
+    item: PageTranslationItem,
+    itemIndex: number,
+  ): void => {
     event.stopPropagation();
     const rect = event.currentTarget.getBoundingClientRect();
     const anchorX = Math.max(12, Math.min(window.innerWidth - 352, rect.left));
@@ -134,7 +148,7 @@ export function TranslationOverlay({
       12,
       Math.min(window.innerHeight - 260, rect.bottom + 8),
     );
-    setSelected({ item, anchorX, anchorY });
+    setSelected({ item, itemIndex, anchorX, anchorY });
     setDraft(item.translation);
     setGlossarySaved(false);
   };
@@ -147,7 +161,12 @@ export function TranslationOverlay({
 
   const saveEdit = (): void => {
     if (!selected) return;
-    void onUpdateItem(page, selected.item.id, draft.trim() || selected.item.translation);
+    void onUpdateItem(
+      page,
+      selected.item.id,
+      draft.trim() || selected.item.translation,
+      selected.itemIndex,
+    );
     closePopover();
   };
 
@@ -163,7 +182,7 @@ export function TranslationOverlay({
   return (
     <>
       <div className="cf-translation-layer" data-page={page}>
-        {bubbles.map(({ item, rect, background, color, typo, manga }) => {
+        {bubbles.map(({ item, itemIndex, rect, background, color, typo, manga }) => {
           const boxW = rect.w * (imageElement?.clientWidth || 480);
           const boxH = rect.h * (imageElement?.clientHeight || 700);
           const style: CSSProperties = {
@@ -182,14 +201,14 @@ export function TranslationOverlay({
           };
           return (
             <button
-              key={item.id}
+              key={`${item.id}-${itemIndex}`}
               type="button"
               className="cf-bubble-overlay"
               style={style}
               data-manga={manga ? 'true' : undefined}
               title={item.source}
               aria-label={t(locale, 'reader.editBubble')}
-              onClick={(e) => openPopover(e, item)}
+              onClick={(e) => openPopover(e, item, itemIndex)}
             >
               <span>{item.translation}</span>
             </button>
@@ -212,6 +231,12 @@ export function TranslationOverlay({
             aria-label={t(locale, 'reader.editBubble')}
             style={{ left: selected.anchorX, top: selected.anchorY }}
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                closePopover();
+              }
+            }}
           >
             <div className="cf-bubble-popover-head">
               <span className="cf-bubble-popover-label">

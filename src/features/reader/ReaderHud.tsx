@@ -96,6 +96,7 @@ export function ReaderHud({
       <header
         className={`cf-reader-hud cf-reader-hud--top${hiddenClass}`}
         aria-hidden={!hudVisible}
+        inert={!hudVisible ? true : undefined}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="cf-hud-group">
@@ -211,6 +212,7 @@ export function ReaderHud({
       <footer
         className={`cf-reader-hud cf-reader-hud--bottom${hiddenClass}`}
         aria-hidden={!hudVisible}
+        inert={!hudVisible ? true : undefined}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="cf-scrubber-wrap">

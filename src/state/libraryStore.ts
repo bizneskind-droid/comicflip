@@ -280,8 +280,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
               blob: coverBlob,
               updatedAt: Date.now(),
             });
-            const url = URL.createObjectURL(coverBlob);
-            set((state) => ({ coverUrls: { ...state.coverUrls, [coverKey]: url } }));
           }
 
           const metadata = buildImportMetadata(file.name, source.metadata);
@@ -308,6 +306,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
           };
 
           await comicFlipDb.putBook(record);
+          if (coverBlob) {
+            const url = URL.createObjectURL(coverBlob);
+            set((state) => ({ coverUrls: { ...state.coverUrls, [coverKey]: url } }));
+          }
           knownDigests.add(digest);
           imported.push(record);
           set((state) => ({ books: [record, ...state.books] }));

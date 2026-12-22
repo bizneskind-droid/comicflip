@@ -5,6 +5,7 @@ import http from 'node:http';
 import worker from './worker.mjs';
 
 const PORT = Number(process.env.PORT || 8787);
+const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const ENV = {
   PROXY_TOKEN: process.env.PROXY_TOKEN || '',
   ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || '*',
@@ -16,7 +17,17 @@ const server = http.createServer(async (req, res) => {
     const method = req.method || 'GET';
     const chunks = [];
     if (method === 'POST') {
-      for await (const chunk of req) chunks.push(chunk);
+      let total = 0;
+      for await (const chunk of req) {
+        total += chunk.length;
+        if (total > MAX_BODY_BYTES) {
+          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Request body too large' }));
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      }
     }
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) {

@@ -23,7 +23,7 @@ export interface PaperCurlViewProps {
   onNextPage: () => void;
   onPrevPage: () => void;
   onImageLoaded: (page: number, img: HTMLImageElement) => void;
-  onUpdateTranslationItem: (page: number, itemId: number, translation: string) => void | Promise<void>;
+  onUpdateTranslationItem: (page: number, itemId: number, translation: string, itemIndex?: number) => void | Promise<void>;
   onAddGlossaryTerm: (source: string, target: string) => void | Promise<void>;
 }
 

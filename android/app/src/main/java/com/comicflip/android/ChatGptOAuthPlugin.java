@@ -376,8 +376,11 @@ public class ChatGptOAuthPlugin extends Plugin {
             closeSocketQuietly(loopbackSocket);
             loopbackSocket = null;
         }
-        callbackLatch = null;
         callbackUrlRef.set(null);
+        if (callbackLatch != null) {
+            callbackLatch.countDown();
+            callbackLatch = null;
+        }
     }
 
     private static void closeSocketQuietly(ServerSocket socket) {

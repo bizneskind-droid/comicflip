@@ -14,37 +14,58 @@ const FORWARDED_HEADERS = [
   'x-title',
 ];
 
+function isBlockedIpv4(a, b) {
+  if (a === 10 || a === 127 || a === 0) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
 function isBlockedHost(hostname) {
-  const h = hostname.toLowerCase();
-  if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return true;
-  if (h === '[::1]' || h === '::1') return true;
+  const h = hostname.toLowerCase().replace(/\.+$/, '');
+  if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return true;
+
+  if (h.startsWith('[') && h.endsWith(']')) {
+    const ip6 = h.slice(1, -1);
+    if (ip6 === '::' || ip6 === '::1') return true;
+    if (/^(fc|fd|fe8|fe9|fea|feb|ff)/.test(ip6)) return true;
+    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip6);
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1], 16);
+      return isBlockedIpv4((hi >> 8) & 0xff, hi & 0xff);
+    }
+    const mappedDot = /^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip6);
+    if (mappedDot) {
+      return isBlockedIpv4(Number(mappedDot[1]), Number(mappedDot[2]));
+    }
+    return false;
+  }
+
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (ipv4) {
-    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
-    if (a === 10 || a === 127 || a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
+    return isBlockedIpv4(Number(ipv4[1]), Number(ipv4[2]));
   }
   return false;
 }
 
 function corsHeaders(request, env) {
-  const origin = request.headers.get('origin') || '*';
+  const origin = request.headers.get('origin') || '';
   const rawAllowed = (env.ALLOWED_ORIGINS || '*').split(',').map((s) => s.trim()).filter(Boolean);
-  const allowOrigin = rawAllowed.includes('*')
-    ? '*'
-    : rawAllowed.includes(origin)
-      ? origin
-      : rawAllowed[0] || '';
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
+  const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers':
       'Content-Type, Authorization, X-Target-URL, X-Proxy-Token, x-api-key, anthropic-version, anthropic-dangerous-direct-browser-access, HTTP-Referer, X-Title',
     'Access-Control-Max-Age': '86400',
   };
+  if (rawAllowed.includes('*')) {
+    headers['Access-Control-Allow-Origin'] = '*';
+  } else if (origin && rawAllowed.includes(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers.Vary = 'Origin';
+  }
+  return headers;
 }
 
 function jsonError(status, message, headers) {
@@ -106,7 +127,12 @@ export default {
       method: request.method,
       headers: outHeaders,
       body: request.method === 'POST' ? await request.text() : undefined,
+      redirect: 'manual',
     });
+
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return jsonError(502, 'Upstream redirects are blocked', cors);
+    }
 
     const respHeaders = new Headers(cors);
     const contentType = upstream.headers.get('content-type');

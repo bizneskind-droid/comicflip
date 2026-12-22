@@ -59,7 +59,7 @@ export function clampPage(page: number, pageCount: number): number {
   return Math.max(0, Math.min(pageCount - 1, Math.trunc(page)));
 }
 
-function cvCacheKey(bookId: string, page: number): string {
+export function cvCacheKey(bookId: string, page: number): string {
   return `${bookId}:cv:${page}`;
 }
 
@@ -148,6 +148,7 @@ export interface ReaderState {
     page: number,
     itemId: number,
     patch: Partial<Pick<PageTranslationItem, 'translation' | 'source'>>,
+    itemIndex?: number,
   ) => Promise<void>;
   addGlossaryTerm: (source: string, target: string, note?: string) => Promise<void>;
   persistProgress: (options?: { recordHistory?: boolean }) => Promise<void>;
@@ -607,13 +608,17 @@ export const useReaderStore = create<ReaderState>((set, get) => ({
     }
   },
 
-  async updateTranslationItem(page, itemId, patch) {
+  async updateTranslationItem(page, itemId, patch, itemIndex) {
     const { book, translationsByPage } = get();
     const existing = translationsByPage[page];
     if (!existing) return;
     const updated: PageTranslationResult = {
       ...existing,
-      items: existing.items.map((item) => (item.id === itemId ? { ...item, ...patch } : item)),
+      items: existing.items.map((item, idx) => {
+        const matches =
+          itemIndex !== undefined ? idx === itemIndex : item.id === itemId;
+        return matches ? { ...item, ...patch } : item;
+      }),
     };
     set((s) => ({
       translationsByPage: { ...s.translationsByPage, [page]: updated },
