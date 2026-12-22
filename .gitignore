@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.shots/
+*.local
+.env
+.env.*
+android/app/build/
+android/.gradle/
+android/local.properties
+# User-supplied neural weights (verify redistribution terms before committing)
+public/weights/*.bin
