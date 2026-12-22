@@ -295,7 +295,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
             pageCount: source.count,
             currentPage: 0,
             furthestPage: 0,
-            status: 'planned',
+            status: 'reading',
             favorite: false,
             bookmarks: [],
             direction: metadata.manga ? 'rtl' : 'ltr',

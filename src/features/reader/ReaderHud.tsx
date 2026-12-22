@@ -171,7 +171,7 @@ export function ReaderHud({
                   ? ' cf-hud-badge--error'
                   : translationLoading
                     ? ' cf-hud-badge--loading'
-                    : ''
+                    : ' cf-hud-badge--idle'
               }`}
             >
               <Sparkles size={11} />

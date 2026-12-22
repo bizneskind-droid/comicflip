@@ -248,6 +248,15 @@
     flex: 1 1 auto;
     min-width: 0;
   }
+
+  .cf-controls-group .cf-segmented__btn {
+    padding: 0 0.625rem;
+    min-width: 40px;
+  }
+
+  .cf-controls-group .cf-segmented__btn span {
+    display: none;
+  }
 }
 
 .cf-select {
@@ -328,8 +337,18 @@
   min-width: 0;
 }
 
+.cf-plate-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
 .cf-plate-card__title {
   margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
   font-family: var(--f-sans);
   font-size: 0.9375rem;
   font-weight: 500;
@@ -337,6 +356,84 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.cf-card-menu-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--muted);
+  transition: background-color var(--dur-fast) var(--ease-settle),
+    color var(--dur-fast) var(--ease-settle);
+}
+
+.cf-card-menu-btn:hover {
+  background: var(--surface-elevated);
+  color: var(--ink);
+}
+
+.cf-index-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.cf-index-row-wrap > .cf-index-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cf-book-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+}
+
+.cf-book-actions__primary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.cf-book-actions__section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.cf-book-actions__label {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.cf-book-actions__statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.cf-book-actions__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.cf-book-actions__confirm {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.cf-book-actions__confirm > :first-child {
+  flex: 1 1 auto;
 }
 
 .cf-plate-card__link {

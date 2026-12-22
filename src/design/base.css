@@ -104,20 +104,30 @@ p a {
 
 .skip-link {
   position: fixed;
-  top: var(--safe-top);
-  left: var(--safe-left);
+  top: calc(var(--safe-top) + 8px);
+  left: calc(var(--safe-left) + 8px);
   z-index: var(--z-curtain);
-  padding: 0.625rem 1rem;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
   background: var(--accent);
   color: var(--accent-ink);
   font-family: var(--f-mono);
   font-size: var(--t-meta);
-  transform: translateY(-120%);
-  transition: transform var(--dur-fast) var(--ease-settle);
+  border-radius: var(--r-control);
 }
 
 .skip-link:focus-visible {
-  transform: translateY(0);
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0.625rem 1rem;
+  overflow: visible;
+  clip-path: none;
 }
 
 .cf-container {

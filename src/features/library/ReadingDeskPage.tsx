@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, BookOpen, LayoutGrid, List, Search, Star } from 'lucide-react';
+import { ArrowRight, BookOpen, LayoutGrid, List, MoreVertical, Search, Star } from 'lucide-react';
 import {
   READING_STATUSES,
   computeLibraryStats,
@@ -19,6 +19,7 @@ import {
   prefersReducedMotion,
 } from '../../design';
 import { useLibraryStore } from '../../state/libraryStore';
+import { BookActionModal } from './BookActionModal';
 import { ImportDropzone } from './ImportDropzone';
 import './library.css';
 
@@ -63,6 +64,12 @@ export function ReadingDeskPage({ locale = 'ru' }: ReadingDeskPageProps) {
   const [sortBy, setSortBy] = useState<LibrarySortKey>('recent');
   const [query, setQuery] = useState('');
   const [preview, setPreview] = useState<{ book: BookRecord; x: number; y: number } | null>(null);
+  const [menuBookId, setMenuBookId] = useState<string | null>(null);
+
+  const menuBook = useMemo(
+    () => (menuBookId ? books.find((b) => b.id === menuBookId) ?? null : null),
+    [books, menuBookId],
+  );
 
   useEffect(() => {
     if (!loaded) {
@@ -255,6 +262,8 @@ export function ReadingDeskPage({ locale = 'ru' }: ReadingDeskPageProps) {
                   <button
                     type="button"
                     aria-pressed={viewMode === 'grid'}
+                    aria-label={t(locale, 'library.viewGrid')}
+                    title={t(locale, 'library.viewGrid')}
                     className={[
                       'cf-segmented__btn',
                       viewMode === 'grid' && 'cf-segmented__btn--active',
@@ -269,6 +278,8 @@ export function ReadingDeskPage({ locale = 'ru' }: ReadingDeskPageProps) {
                   <button
                     type="button"
                     aria-pressed={viewMode === 'index'}
+                    aria-label={t(locale, 'library.viewIndex')}
+                    title={t(locale, 'library.viewIndex')}
                     className={[
                       'cf-segmented__btn',
                       viewMode === 'index' && 'cf-segmented__btn--active',
@@ -308,11 +319,21 @@ export function ReadingDeskPage({ locale = 'ru' }: ReadingDeskPageProps) {
                       onClick={() => navigate(`/title/${book.id}`)}
                     />
                     <div className="cf-plate-card__body">
-                      <h2 className="cf-plate-card__title">
-                        <Link to={`/title/${book.id}`} className="cf-plate-card__link">
-                          {book.title}
-                        </Link>
-                      </h2>
+                      <div className="cf-plate-card__head">
+                        <h2 className="cf-plate-card__title">
+                          <Link to={`/title/${book.id}`} className="cf-plate-card__link">
+                            {book.title}
+                          </Link>
+                        </h2>
+                        <button
+                          type="button"
+                          className="cf-card-menu-btn"
+                          aria-label={locale === 'ru' ? `Действия: ${book.title}` : `Actions: ${book.title}`}
+                          onClick={() => setMenuBookId(book.id)}
+                        >
+                          <MoreVertical size={16} aria-hidden="true" />
+                        </button>
+                      </div>
                       <div className="cf-plate-card__meta">
                         <span>
                           {book.issue ? `#${book.issue}` : formatStatus(locale, book.status)}
@@ -331,19 +352,28 @@ export function ReadingDeskPage({ locale = 'ru' }: ReadingDeskPageProps) {
               {filteredBooks.map((book, index) => {
                 const progress = computeProgress(book);
                 return (
-                  <IndexRow
-                    key={book.id}
-                    indexLabel={book.issue ? `#${book.issue}` : String(index + 1).padStart(3, '0')}
-                    title={book.title}
-                    subtitle={book.series !== book.title ? book.series : book.metadata.writer}
-                    format={book.format}
-                    status={book.status}
-                    statusLabel={formatStatus(locale, book.status)}
-                    progress={progress / 100}
-                    onClick={() => navigate(`/title/${book.id}`)}
-                    onPreviewStart={(e) => handlePreviewStart(book, e)}
-                    onPreviewEnd={() => setPreview(null)}
-                  />
+                  <div key={book.id} className="cf-index-row-wrap">
+                    <IndexRow
+                      indexLabel={book.issue ? `#${book.issue}` : String(index + 1).padStart(3, '0')}
+                      title={book.title}
+                      subtitle={book.series !== book.title ? book.series : book.metadata.writer}
+                      format={book.format}
+                      status={book.status}
+                      statusLabel={formatStatus(locale, book.status)}
+                      progress={progress / 100}
+                      onClick={() => navigate(`/title/${book.id}`)}
+                      onPreviewStart={(e) => handlePreviewStart(book, e)}
+                      onPreviewEnd={() => setPreview(null)}
+                    />
+                    <button
+                      type="button"
+                      className="cf-card-menu-btn"
+                      aria-label={locale === 'ru' ? `Действия: ${book.title}` : `Actions: ${book.title}`}
+                      onClick={() => setMenuBookId(book.id)}
+                    >
+                      <MoreVertical size={16} aria-hidden="true" />
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -362,6 +392,13 @@ export function ReadingDeskPage({ locale = 'ru' }: ReadingDeskPageProps) {
           <img src={coverUrls[preview.book.coverKey]} alt="" />
         </div>
       ) : null}
+      <BookActionModal
+        book={menuBook}
+        locale={locale}
+        onClose={() => setMenuBookId(null)}
+        onRead={(book) => navigate(`/read/${book.id}?page=${book.currentPage}`)}
+        onDetails={(book) => navigate(`/title/${book.id}`)}
+      />
     </div>
   );
 }
