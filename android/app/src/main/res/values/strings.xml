@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ComicFlip</string>
+    <string name="title_activity_main">ComicFlip</string>
+    <string name="package_name">com.comicflip.android</string>
+    <string name="custom_url_scheme">com.comicflip.android</string>
+</resources>

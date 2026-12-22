@@ -1,7 +1,255 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Bookmark,
+  Clock,
+  LayoutGrid,
+  Settings,
+  Sparkles,
+} from 'lucide-react';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
+import type { PageTranslationResult } from './core/types';
+import { AppShell, type NavItem } from './design';
+import { createCvWorkerClient } from './engines/cv';
+import { AiSettingsPage } from './features/ai-settings';
+import {
+  BookmarksPage,
+  HistoryPage,
+  LibraryPage,
+  ReadingDeskPage,
+} from './features/library';
+import { ReaderPage } from './features/reader';
+import { SettingsPage } from './features/settings';
+import { TitleDetailPage } from './features/title';
+import { t } from './i18n';
+import {
+  initAndroidIntents,
+  onFileIntent,
+  pushBackHandler,
+  readIntentFile,
+} from './platform/android-intents';
+import { comicFlipDb } from './platform/db';
+import { blobStorage } from './platform/storage';
+import { useAiStore } from './state/aiStore';
+import { useLibraryStore } from './state/libraryStore';
+import { useSettingsStore } from './state/settingsStore';
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to encode image'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function AppRoutes() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cvClient = useMemo(() => createCvWorkerClient(), []);
+
+  const locale = useSettingsStore((s) => s.locale);
+  const theme = useSettingsStore((s) => s.theme);
+  const importFiles = useLibraryStore((s) => s.importFiles);
+  const loadLibrary = useLibraryStore((s) => s.loadLibrary);
+  const providers = useAiStore((s) => s.providers);
+  const pipelineConfig = useAiStore((s) => s.pipeline);
+  const buildRegistry = useAiStore((s) => s.buildRegistry);
+
+  const [railCollapsed, setRailCollapsed] = useState(false);
+
+  // Sync theme & lang attributes on mount/change.
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.lang = locale;
+  }, [theme, locale]);
+
+  // Load library & wire Android lifecycle intents.
+  useEffect(() => {
+    void loadLibrary();
+    const stopIntents = initAndroidIntents();
+    const stopFiles = onFileIntent((uri) => {
+      void (async () => {
+        try {
+          const blob = await readIntentFile(uri);
+          const rawName = decodeURIComponent(uri.split('/').pop()?.split('?')[0] ?? 'comic.cbz');
+          const file = new File([blob], rawName || 'comic.cbz', { type: blob.type });
+          const res = await importFiles([file]);
+          const first = res.imported[0];
+          if (first) {
+            navigate(`/read/${encodeURIComponent(first.id)}`);
+          }
+        } catch {
+          // Handled via libraryStore importError.
+        }
+      })();
+    });
+    return () => {
+      stopFiles();
+      stopIntents();
+    };
+  }, [importFiles, loadLibrary, navigate]);
+
+  // Android hardware back button -> browser history back when not at root.
+  useEffect(() => {
+    return pushBackHandler(() => {
+      if (location.pathname !== '/') {
+        navigate(-1);
+        return true;
+      }
+      return false;
+    });
+  }, [location.pathname, navigate]);
+
+  // Dispose CV worker on unmount.
+  useEffect(() => {
+    return () => {
+      cvClient.dispose();
+    };
+  }, [cvClient]);
+
+  const activeProviderLabel = useMemo(() => {
+    const p = providers.find((item) => item.id === pipelineConfig.visionProviderId);
+    if (!p) return undefined;
+    return pipelineConfig.visionModelId
+      ? `${p.name} · ${pipelineConfig.visionModelId}`
+      : p.name;
+  }, [providers, pipelineConfig.visionProviderId, pipelineConfig.visionModelId]);
+
+  const handleTranslatePage = useCallback(
+    async (bookId: string, page: number): Promise<PageTranslationResult | null> => {
+      const book = await comicFlipDb.getBook(bookId);
+      if (!book) return null;
+      const pageBlob = await blobStorage.getPageBlob(bookId, page);
+      if (!pageBlob) return null;
+
+      const image = await blobToDataUrl(pageBlob);
+      const [glossary, cvCache] = await Promise.all([
+        comicFlipDb.getGlossary(book.seriesKey),
+        comicFlipDb.getCvCache(`${bookId}:${page}`),
+      ]);
+
+      const boxes = (cvCache?.analysis.bubbles ?? []).map((b, idx) => ({
+        id: b.id || idx + 1,
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: b.h,
+      }));
+
+      const { pipeline } = buildRegistry();
+      return pipeline.translatePage({
+        image,
+        boxes,
+        context: {
+          series: book.series,
+          title: book.title,
+          issue: book.issue,
+          arc: book.metadata.storyArc,
+          page,
+          direction: book.direction,
+          targetLang: locale,
+          glossary: glossary ?? undefined,
+        },
+      });
+    },
+    [buildRegistry, locale],
+  );
+
+  const navItems = useMemo<NavItem[]>(
+    () => [
+      { id: '/', label: t(locale, 'nav.desk'), icon: <BookOpen size={18} aria-hidden="true" /> },
+      { id: '/library', label: t(locale, 'nav.library'), icon: <LayoutGrid size={18} aria-hidden="true" /> },
+      { id: '/history', label: t(locale, 'nav.history'), icon: <Clock size={18} aria-hidden="true" />, mobile: false },
+      { id: '/bookmarks', label: t(locale, 'nav.bookmarks'), icon: <Bookmark size={18} aria-hidden="true" />, mobile: false },
+      { id: '/ai', label: t(locale, 'nav.ai'), icon: <Sparkles size={18} aria-hidden="true" /> },
+      { id: '/settings', label: t(locale, 'nav.settings'), icon: <Settings size={18} aria-hidden="true" /> },
+    ],
+    [locale],
+  );
+
+  const isReaderRoute = location.pathname.startsWith('/read/');
+  const activeNavId = location.pathname.startsWith('/title/')
+    ? '/library'
+    : (navItems.find((item) => item.id === location.pathname)?.id ?? '/');
+
+  const handleGlobalImport = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (files.length > 0) {
+      void importFiles(files);
+    }
+  };
+
+  if (isReaderRoute) {
+    return (
+      <Routes>
+        <Route
+          path="/read/:bookId"
+          element={
+            <ReaderPage
+              locale={locale}
+              onTranslatePage={handleTranslatePage}
+              aiProviderLabel={activeProviderLabel}
+              cvClient={cvClient}
+            />
+          }
+        />
+      </Routes>
+    );
+  }
+
+  return (
+    <>
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".cbz,.cbr,.zip,.rar,.pdf"
+        style={{ display: 'none' }}
+        onChange={handleFileInputChange}
+      />
+      <AppShell
+        brand="ComicFlip"
+        items={navItems}
+        activeId={activeNavId}
+        onSelect={(id) => navigate(id)}
+        onImport={handleGlobalImport}
+        importLabel={t(locale, 'nav.import')}
+        collapsed={railCollapsed}
+        onToggleCollapse={() => setRailCollapsed((c) => !c)}
+      >
+        <Routes>
+          <Route path="/" element={<ReadingDeskPage locale={locale} />} />
+          <Route path="/library" element={<LibraryPage locale={locale} />} />
+          <Route path="/history" element={<HistoryPage locale={locale} />} />
+          <Route path="/bookmarks" element={<BookmarksPage locale={locale} />} />
+          <Route path="/title/:bookId" element={<TitleDetailPage locale={locale} />} />
+          <Route path="/ai" element={<AiSettingsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AppShell>
+    </>
+  );
+}
+
 export function App() {
   return (
-    <main>
-      <h1>ComicFlip</h1>
-    </main>
+    <BrowserRouter>
+      <AppRoutes />
+    </BrowserRouter>
   );
 }

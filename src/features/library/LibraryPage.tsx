@@ -1,0 +1,300 @@
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { BookOpen, Heart, LayoutGrid, List, Search } from 'lucide-react';
+import {
+  READING_STATUSES,
+  computeLibraryStats,
+  computeProgress,
+  detectSeriesGaps,
+} from '../../core/collection';
+import type { BookRecord, LocaleId, ReadingStatus } from '../../core/types';
+import { formatStatus, t } from '../../i18n';
+import {
+  CoverPlate,
+  EmptyState,
+  IndexRow,
+  StatusPill,
+  animateScreenEnter,
+  animateStaggerPlates,
+  prefersReducedMotion,
+} from '../../design';
+import { useLibraryStore } from '../../state/libraryStore';
+import { ImportDropzone } from './ImportDropzone';
+import type { LibrarySortKey, LibraryViewMode } from './ReadingDeskPage';
+import './library.css';
+
+export interface LibraryPageProps {
+  locale?: LocaleId;
+}
+
+export function LibraryPage({ locale = 'ru' }: LibraryPageProps) {
+  const navigate = useNavigate();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const books = useLibraryStore((s) => s.books);
+  const loaded = useLibraryStore((s) => s.loaded);
+  const coverUrls = useLibraryStore((s) => s.coverUrls);
+  const loadLibrary = useLibraryStore((s) => s.loadLibrary);
+
+  const [statusFilter, setStatusFilter] = useState<'all' | ReadingStatus>('all');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [viewMode, setViewMode] = useState<LibraryViewMode>('grid');
+  const [sortBy, setSortBy] = useState<LibrarySortKey>('title');
+  const [query, setQuery] = useState('');
+  const [preview, setPreview] = useState<{ book: BookRecord; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!loaded) {
+      void loadLibrary();
+    }
+  }, [loaded, loadLibrary]);
+
+  useEffect(() => {
+    if (!rootRef.current) return;
+    return animateScreenEnter(rootRef.current, rootRef.current);
+  }, []);
+
+  const stats = useMemo(() => computeLibraryStats(books), [books]);
+  const gaps = useMemo(() => detectSeriesGaps(books), [books]);
+
+  const filteredBooks = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase();
+    const filtered = books.filter((b) => {
+      if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+      if (favoritesOnly && !b.favorite) return false;
+      if (!needle) return true;
+      return (
+        b.title.toLocaleLowerCase().includes(needle) ||
+        b.series.toLocaleLowerCase().includes(needle) ||
+        (b.metadata.writer?.toLocaleLowerCase().includes(needle) ?? false)
+      );
+    });
+    switch (sortBy) {
+      case 'recent':
+        return filtered.sort((a, b) => (b.lastReadAt ?? b.addedAt) - (a.lastReadAt ?? a.addedAt));
+      case 'added':
+        return filtered.sort((a, b) => b.addedAt - a.addedAt);
+      case 'rating':
+        return filtered.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.addedAt - a.addedAt);
+      case 'title':
+      default:
+        return filtered.sort((a, b) => a.title.localeCompare(b.title, locale, { numeric: true }));
+    }
+  }, [books, statusFilter, favoritesOnly, query, sortBy, locale]);
+
+  useEffect(() => {
+    if (!listRef.current || filteredBooks.length === 0) return;
+    const targets = listRef.current.querySelectorAll('.cf-plate-card, .cf-index-row');
+    if (targets.length === 0) return;
+    return animateStaggerPlates(targets, listRef.current);
+  }, [viewMode, statusFilter, favoritesOnly, sortBy, filteredBooks.length]);
+
+  const handlePreviewStart = (book: BookRecord, event: MouseEvent<HTMLElement>) => {
+    if (prefersReducedMotion()) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = Math.min(window.innerWidth - 236, Math.max(24, rect.right - 220));
+    const y = Math.min(window.innerHeight - 330, Math.max(24, rect.top - 96));
+    setPreview({ book, x, y });
+  };
+
+  return (
+    <div ref={rootRef} className="cf-page">
+      <header className="cf-page__header">
+        <h1 className="cf-page__heading">{t(locale, 'nav.library')}</h1>
+        <p className="cf-page__meta">
+          {String(stats.total).padStart(3, '0')} · {stats.series}{' '}
+          {locale === 'ru' ? 'сер.' : 'ser.'} · {stats.pages}{' '}
+          {locale === 'ru' ? 'стр.' : 'p.'}
+        </p>
+      </header>
+
+      <ImportDropzone locale={locale} />
+
+      {gaps.length > 0 ? (
+        <div className="cf-gap-banner">
+          <span>
+            {locale === 'ru' ? 'Пропуски в сериях:' : 'Missing issues:'}{' '}
+            {gaps
+              .slice(0, 3)
+              .map((g) => `${g.series} (#${g.missing.slice(0, 4).join(', #')})`)
+              .join(' · ')}
+          </span>
+        </div>
+      ) : null}
+
+      <div className="cf-lib-toolbar">
+        <div className="cf-status-rail">
+          <button
+            type="button"
+            className={[
+              'cf-status-pill',
+              statusFilter === 'all' && 'cf-status-pill--active',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            aria-pressed={statusFilter === 'all'}
+            onClick={() => setStatusFilter('all')}
+          >
+            <span>{t(locale, 'library.filterAll')}</span>
+            <span className="cf-pill-count">{stats.total}</span>
+          </button>
+          {READING_STATUSES.map((status) => (
+            <StatusPill
+              key={status}
+              status={status}
+              label={`${formatStatus(locale, status)} ${stats[status]}`}
+              active={statusFilter === status}
+              onClick={() => setStatusFilter(status)}
+            />
+          ))}
+          <button
+            type="button"
+            aria-pressed={favoritesOnly}
+            className={[
+              'cf-status-pill',
+              favoritesOnly && 'cf-status-pill--active',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            onClick={() => setFavoritesOnly((prev) => !prev)}
+          >
+            <Heart
+              size={13}
+              fill={favoritesOnly ? 'currentColor' : 'none'}
+              aria-hidden="true"
+            />
+            <span>{t(locale, 'library.favoritesOnly')}</span>
+          </button>
+        </div>
+
+        <div className="cf-controls-row">
+          <div className="cf-search">
+            <Search size={15} className="cf-search__icon" aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t(locale, 'common.search')}
+              aria-label={t(locale, 'common.search')}
+              className="cf-search__input"
+            />
+          </div>
+
+          <div className="cf-controls-group">
+            <select
+              aria-label={t(locale, 'library.sortTitle')}
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as LibrarySortKey)}
+              className="cf-select"
+            >
+              <option value="title">{t(locale, 'library.sortTitle')}</option>
+              <option value="recent">{t(locale, 'library.sortRecent')}</option>
+              <option value="added">{t(locale, 'library.sortAdded')}</option>
+              <option value="rating">{t(locale, 'title.rating')}</option>
+            </select>
+
+            <div className="cf-segmented" role="group" aria-label={t(locale, 'library.viewGrid')}>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'grid'}
+                className={[
+                  'cf-segmented__btn',
+                  viewMode === 'grid' && 'cf-segmented__btn--active',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                onClick={() => setViewMode('grid')}
+              >
+                <LayoutGrid size={15} aria-hidden="true" />
+                <span>{t(locale, 'library.viewGrid')}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'index'}
+                className={[
+                  'cf-segmented__btn',
+                  viewMode === 'index' && 'cf-segmented__btn--active',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                onClick={() => setViewMode('index')}
+              >
+                <List size={15} aria-hidden="true" />
+                <span>{t(locale, 'library.viewIndex')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {filteredBooks.length === 0 ? (
+        <EmptyState
+          icon={<BookOpen size={28} />}
+          title={t(locale, 'library.emptyTitle')}
+          description={t(locale, 'library.emptyDescription')}
+        />
+      ) : viewMode === 'grid' ? (
+        <div ref={listRef} className="cf-editorial-grid">
+          {filteredBooks.map((book) => {
+            const progress = computeProgress(book);
+            const coverUrl = book.coverKey ? coverUrls[book.coverKey] : undefined;
+            return (
+              <article key={book.id} className="cf-plate-card">
+                <CoverPlate
+                  src={coverUrl}
+                  alt={book.title}
+                  format={book.format}
+                  progress={progress / 100}
+                  fallbackTitle={book.title}
+                  onClick={() => navigate(`/title/${book.id}`)}
+                />
+                <div className="cf-plate-card__body">
+                  <h2 className="cf-plate-card__title">
+                    <Link to={`/title/${book.id}`} className="cf-plate-card__link">
+                      {book.title}
+                    </Link>
+                  </h2>
+                  <div className="cf-plate-card__meta">
+                    <span>
+                      {book.issue ? `#${book.issue}` : formatStatus(locale, book.status)}
+                    </span>
+                    <span>{progress > 0 ? `${progress}%` : `${book.pageCount}p`}</span>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div ref={listRef} className="cf-index-list">
+          {filteredBooks.map((book, index) => (
+            <IndexRow
+              key={book.id}
+              indexLabel={book.issue ? `#${book.issue}` : String(index + 1).padStart(3, '0')}
+              title={book.title}
+              subtitle={book.series !== book.title ? book.series : book.metadata.writer}
+              format={book.format}
+              status={book.status}
+              statusLabel={formatStatus(locale, book.status)}
+              progress={computeProgress(book) / 100}
+              onClick={() => navigate(`/title/${book.id}`)}
+              onPreviewStart={(e) => handlePreviewStart(book, e)}
+              onPreviewEnd={() => setPreview(null)}
+            />
+          ))}
+        </div>
+      )}
+
+      {preview && preview.book.coverKey && coverUrls[preview.book.coverKey] ? (
+        <div
+          className="cf-floating-preview"
+          style={{ left: preview.x, top: preview.y }}
+          aria-hidden="true"
+        >
+          <img src={coverUrls[preview.book.coverKey]} alt="" />
+        </div>
+      ) : null}
+    </div>
+  );
+}
